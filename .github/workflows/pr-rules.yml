@@ -1,7 +1,7 @@
 name: pr-rules
 
 # 브랜치 이름과 Closes # 누락을 머지 전에 잡아 줍니다.
-# develop -> main 배포 PR은 이 검사를 건너뜁니다.
+# main 대상 PR은 develop에서만 받습니다.
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
@@ -15,14 +15,19 @@ jobs:
           HEAD: ${{ github.head_ref }}
           BASE: ${{ github.base_ref }}
           BODY: ${{ github.event.pull_request.body }}
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          TARGET_REPO: ${{ github.repository }}
         run: |
-          if [ "$BASE" = "main" ] && [ "$HEAD" = "develop" ]; then
-            echo "develop -> main 배포 PR이라 검사를 건너뜁니다."
-            exit 0
+          if [ "$BASE" = "main" ]; then
+            if [ "$HEAD" = "develop" ] && [ "$SOURCE_REPO" = "$TARGET_REPO" ]; then
+              exit 0
+            fi
+            echo "::error::main 반영 PR은 같은 저장소의 develop에서 열어 주세요."
+            exit 1
           fi
           fail=0
           if ! echo "$HEAD" | grep -Eq '^(feat|fix|refactor|docs|chore)/[0-9]+\.[0-9]+(\.[0-9]+)?-[a-z0-9-]+$'; then
-            echo "::error::브랜치 이름이 규칙과 다릅니다: $HEAD (예: feat/2.3.1-cashflow-api)"
+            echo "::error::브랜치 이름이 규칙과 다릅니다: $HEAD (예: chore/2.3.1-deploy-contract)"
             fail=1
           fi
           if ! echo "$BODY" | grep -Eiq '(close[sd]?|fix(e[sd])?|resolve[sd]?) #[0-9]+'; then

@@ -7,7 +7,7 @@ body:
     id: question
     attributes:
       label: 정할 것
-      placeholder: "LLM을 Ollama(로컬)로 갈지 외부 API로 갈지"
+      placeholder: "dev와 prod를 같은 클러스터에 둘지 분리할지"
     validations:
       required: true
   - type: textarea
@@ -22,4 +22,4 @@ body:
     id: result
     attributes:
       label: 결정 결과
-      description: 정해지면 채우고 docs/project-context.md 와 docs/decisions/ 에 반영합니다
+      description: 정해지면 채우고 관련 설계 문서와 이 레포의 배포 안내에 반영합니다

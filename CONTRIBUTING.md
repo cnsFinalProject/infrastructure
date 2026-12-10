@@ -1,9 +1,15 @@
-# 개발 가이드
+# 개발 기여 안내
 
-브랜치, 커밋, PR, 리뷰 규칙은 Backend 레포의 [협업규칙.md](https://github.com/cnsFinalProject/Backend/blob/develop/docs/협업규칙.md) 하나로 관리합니다. 요약:
+## 변경 순서
 
-- 이슈 1개 = WBS 작업 1개 = 담당 1명, 제목 `[2.3.1] 작업명`
-- 브랜치 `feat/2.3.1-cashflow-api` (develop에서 분기)
-- 커밋 `[Add]_2.3.1/CashflowApi` + `- 변경 내용`
-- PR은 develop 대상, 본문에 `Closes #이슈번호`, 승인 1개 이상
-- 기획이 바뀌면 "기획·설계 결정" 이슈 → project-context.md 갱신
+1. WBS가 발급된 작업은 이슈 하나와 담당자 한 명을 연결한다. 이슈 제목은 `[WBS번호] 작업명`으로 적는다.
+2. `develop`에서 작업 브랜치를 만든다. 배포 설정 변경은 `chore/2.3.1-deploy-contract`, 문서는 `docs/2.3.1-update-deploy-guide` 같은 형식을 사용한다. 번호는 팀 WBS를 사용한다.
+3. 커밋 첫 줄은 `[Add|Fix|Refactor|Docs]_WBS번호/요약` 형식을 사용한다. WBS 확정 전 초기 구성 커밋에는 임시 번호를 붙이지 않는다.
+4. 작업 PR의 대상은 `develop`이다. 이슈와 제목을 맞추고 `Closes #이슈번호`, 영향받는 서비스와 환경, 확인 결과를 적는다. 배포 설정 변경은 클라우드 담당자의 리뷰를 요청한다.
+5. 배포 반영은 `develop → main` PR로 진행한다. 실제 필수 승인 수와 상태 검사 적용 여부는 GitHub 레포 설정에서 확인한다.
+
+## 검증
+
+- 로컬 변경은 Compose 구문과 실제로 확인한 서비스 기동 범위를 기록한다.
+- Kubernetes 변경은 대상 환경별 매니페스트 렌더링이나 검증 결과를 적는다. 운영 배포는 개발 환경에서 검증한 이미지 digest와 복구할 이전 digest를 남긴다.
+- 검증에 실제 자격 증명이나 개인정보를 사용하지 않는다.
