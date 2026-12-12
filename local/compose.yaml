@@ -5,7 +5,7 @@ services:
     environment:
       MARIADB_ROOT_PASSWORD: ${LOCAL_DB_PASSWORD:?set LOCAL_DB_PASSWORD in local/.env}
     ports:
-      - "127.0.0.1:3306:3306"
+      - "127.0.0.1:${LOCAL_DB_PORT:-3307}:3306"
     volumes:
       - mariadb-data:/var/lib/mysql
     healthcheck:
