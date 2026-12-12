@@ -3,7 +3,7 @@
 ## 변경 순서
 
 1. WBS가 발급된 작업은 이슈 하나와 담당자 한 명을 연결한다. 이슈 제목은 `[WBS번호] 작업명`으로 적는다.
-2. `develop`에서 작업 브랜치를 만든다. 배포 설정 변경은 `chore/2.3.1-deploy-contract`, 문서는 `docs/2.3.1-update-deploy-guide` 같은 형식을 사용한다. 번호는 팀 WBS를 사용한다.
+2. `develop`에서 작업 브랜치를 만든다. `chore/deploy-contract` 또는 `chore/2.3.1-deploy-contract`처럼 작업 유형과 설명을 적는다. WBS 번호를 붙일 경우 팀 WBS를 사용한다.
 3. 커밋 첫 줄은 `[Add|Fix|Refactor|Docs]_WBS번호/요약` 형식을 사용한다. WBS 확정 전 초기 구성 커밋에는 임시 번호를 붙이지 않는다.
 4. 작업 PR의 대상은 `develop`이다. 이슈와 제목을 맞추고 `Closes #이슈번호`, 영향받는 서비스와 환경, 확인 결과를 적는다. 배포 설정 변경은 클라우드 담당자의 리뷰를 요청한다.
 5. 배포 반영은 `develop → main` PR로 진행한다. 실제 필수 승인 수와 상태 검사 적용 여부는 GitHub 레포 설정에서 확인한다.
