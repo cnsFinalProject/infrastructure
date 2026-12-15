@@ -1,0 +1,40 @@
+name: Java service CI
+
+on:
+  workflow_call:
+    inputs:
+      service-name:
+        description: Docker 이미지에 사용할 서비스 이름
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Gradle 빌드 및 테스트
+        run: bash ./gradlew --no-daemon build
+
+      - name: Docker 이미지 빌드
+        env:
+          SERVICE_NAME: ${{ inputs.service-name }}
+        run: |
+          if [[ ! -f Dockerfile ]]; then
+            echo '::notice::루트에 Dockerfile이 없어 이미지 빌드를 건너뜁니다.'
+            exit 0
+          fi
+          docker build --tag "${SERVICE_NAME}:${GITHUB_SHA}" .
