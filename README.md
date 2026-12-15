@@ -24,11 +24,17 @@ flowchart LR
   prodSettings -->|"Argo CD 동기화"| prodRuntime["운영 Kubernetes 환경"]
 ```
 
-- 바로바로 백엔드 레포는 `gateway-service`, `user-service`, `contract-service`, `document-service`, `trade-service`, `notification-service`, `admin-service`, `ai-service`다. 코드, 애플리케이션 기본 설정과 Dockerfile은 해당 레포에서 관리한다.
+- 바로바로 백엔드 레포는 `gateway-service`, `user-service`, `contract-service`, `document-service`, `trade-service`, `notification-service`, `admin-service`, `ai-service`다. 코드, 애플리케이션 기본 설정과 서비스 전용 Dockerfile은 해당 레포에서 관리한다.
 - 모의 금융은 기존 설계에서 `open-banking-service`가 연동 API, `bank-service`가 계좌·잔액·원장을 맡는다. `mock-banking-service`의 역할과 배포 편입은 기존 두 서비스와의 책임 경계를 정한 뒤 반영한다.
 - `FrontEnd`와 `FrontEnd-Admin`은 각각 사용자 앱과 관리자 웹 레포에서 빌드를 관리한다. 이 레포의 Kubernetes 경로는 백엔드 컨테이너 배포 기준이다.
 - `dev`와 `prod`는 기준 브랜치 안의 디렉터리로 구분한다. 작업 브랜치에서 설정을 바꾸고 `develop`으로 PR을 올린 뒤 `develop → main`으로 반영한다. Argo CD Application은 `main`의 해당 환경 경로를 바라보도록 구성한다. 자세한 작업 절차는 [기여 가이드](CONTRIBUTING.md)를 따른다.
 - 비밀값은 실행 환경에서 주입한다. 이 레포에는 변수 이름과 Secret 참조를 기록한다.
+
+### 공통 Java 이미지 빌드
+
+- [공통 Java Dockerfile](docker/java/Dockerfile)은 Java 21 런타임에서 Gradle이 만든 실행 JAR를 실행한다. [공통 CI](.github/workflows/reusable-service-ci.yml)를 호출할 때 `use-default-java-image: true`를 지정하고 `bootJar` 출력 이름을 `app.jar`로 설정한다.
+- 공통 CI는 호출한 워크플로우와 같은 인프라 커밋에서 Dockerfile을 가져온다. Docker 빌드 컨텍스트에는 `build/libs/app.jar`만 전달한다.
+- 서비스 루트에 자체 `Dockerfile`이 있으면 기존대로 해당 파일을 사용한다.
 
 ## 설계 근거
 
