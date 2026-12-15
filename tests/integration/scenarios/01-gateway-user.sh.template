@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# [1단계 템플릿] Gateway -> User 라우팅 및 인증 스모크 테스트
+# 활성화 방법:
+#   1. gateway-service 라우팅/JWT 필터 + user-service 테스트 로그인/내 정보 API 구현 완료
+#   2. 아래 API 경로와 응답 토큰 필드명을 실제 스펙에 맞게 수정
+#   3. 파일명을 01-gateway-user.sh 로 변경하면 run-api-smoke.sh 가 자동 실행
+
+set -euo pipefail
+
+BASE_URL="${BASE_URL:?BASE_URL is required}"
+LOGIN_PATH="/api/auth/test-login"
+PROTECTED_PATH="/api/users/me"
+
+echo "  [1] 미인증 요청 차단 확인 (기대: 401)"
+CODE="$(curl -sS -o /dev/null -w '%{http_code}' "${BASE_URL}${PROTECTED_PATH}")"
+[ "$CODE" = "401" ] || { echo "FAIL: 미인증 요청이 ${CODE} 반환 (기대: 401)" >&2; exit 1; }
+
+echo "  [2] 테스트 로그인 및 토큰 발급 확인 (기대: 200)"
+LOGIN_RES="$(curl -fsS -X POST "${BASE_URL}${LOGIN_PATH}" \
+  -H "Content-Type: application/json" \
+  -d "{\"username\":\"${CI_TEST_LOGIN_ID:?set CI_TEST_LOGIN_ID}\",\"password\":\"${CI_TEST_LOGIN_PASSWORD:?set CI_TEST_LOGIN_PASSWORD}\"}")"
+TOKEN="$(printf '%s' "$LOGIN_RES" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('accessToken') or d.get('data',{}).get('accessToken',''))")"
+[ -n "$TOKEN" ] || { echo "FAIL: accessToken 파싱 실패" >&2; exit 1; }
+
+echo "  [3] 인증 토큰으로 보호 API 호출 확인 (기대: 200)"
+CODE="$(curl -sS -o /tmp/me.json -w '%{http_code}' -H "Authorization: Bearer ${TOKEN}" "${BASE_URL}${PROTECTED_PATH}")"
+[ "$CODE" = "200" ] || { echo "FAIL: 보호 API가 ${CODE} 반환 (기대: 200)" >&2; cat /tmp/me.json; exit 1; }
+
+echo "  [4] 변조 토큰 차단 확인 (기대: 401)"
+CODE="$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer invalid.token.value" "${BASE_URL}${PROTECTED_PATH}")"
+[ "$CODE" = "401" ] || { echo "FAIL: 변조 토큰이 ${CODE} 반환 (기대: 401)" >&2; exit 1; }
+
+echo "  -> Gateway-User 스모크 통과"

@@ -1,0 +1,91 @@
+name: Integration Smoke CI
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 실행 모드 (infra-smoke=공통 인프라 기동 검증, api-smoke=배포 환경 API 스모크)
+        required: true
+        default: infra-smoke
+        type: choice
+        options:
+          - infra-smoke
+          - api-smoke
+  pull_request:
+    branches: [develop]
+    paths:
+      - .github/workflows/integration-ci.yml
+      - deploy/dev/**
+      - local/.env.example
+      - local/compose.yaml
+      - tests/integration/**
+  push:
+    branches: [develop]
+    paths:
+      - .github/workflows/integration-ci.yml
+      - deploy/dev/**
+      - local/.env.example
+      - local/compose.yaml
+      - tests/integration/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  infra-smoke:
+    name: 0단계 · 공통 인프라 기동 스모크
+    if: github.event_name != 'workflow_dispatch' || inputs.mode == 'infra-smoke'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: 로컬 테스트용 .env 준비
+        run: printf 'LOCAL_DB_PASSWORD=ci-smoke-pass\n' > local/.env
+
+      - name: 공통 인프라(MariaDB · Valkey · Kafka) 기동
+        run: docker compose --env-file local/.env -f local/compose.yaml up -d
+
+      - name: 0단계 인프라 스모크 검증 실행
+        run: bash ./tests/integration/00-infra-smoke.sh
+
+      - name: 실패 시 컨테이너 로그 출력
+        if: failure()
+        run: docker compose --env-file local/.env -f local/compose.yaml logs --tail=100
+
+      - name: 컨테이너 정리
+        if: always()
+        run: docker compose --env-file local/.env -f local/compose.yaml down -v
+
+  api-smoke:
+    name: 1단계+ · 서비스 API 통합 스모크
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'api-smoke'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: 서비스 API 스모크 시나리오 실행
+        env:
+          TARGET_BASE_URL: ${{ vars.DEV_API_BASE_URL }}
+          CI_TEST_LOGIN_ID: ${{ secrets.CI_TEST_LOGIN_ID }}
+          CI_TEST_LOGIN_PASSWORD: ${{ secrets.CI_TEST_LOGIN_PASSWORD }}
+        run: bash ./tests/integration/run-api-smoke.sh
+
+      - name: 실패 시 팀 메신저 알림 (Webhook 설정 시)
+        if: failure() && env.WEBHOOK_URL != ''
+        env:
+          WEBHOOK_URL: ${{ secrets.INTEGRATION_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -fsS -X POST -H "Content-Type: application/json" \
+            -d "{\"content\":\"[바로바로 통합 스모크 실패] 브랜치: ${GITHUB_REF_NAME} | 실행 로그: ${RUN_URL}\"}" \
+            "${WEBHOOK_URL}" || true
