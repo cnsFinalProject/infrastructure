@@ -1,0 +1,7 @@
+# gateway-service가 준비되고 ACM 인증서가 발급된 뒤 실제 값으로 교체한다.
+# gateway = {
+#   host            = "api.dev.example.org"
+#   certificate_arn = "arn:aws:acm:ap-northeast-2:000000000000:certificate/00000000-0000-0000-0000-000000000000"
+#   service_port    = 8080
+#   health_path     = "/actuator/health"
+# }
