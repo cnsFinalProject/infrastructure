@@ -4,6 +4,7 @@
 
 ## 폴더 구성
 
+- [terraform/](terraform/README.md) · 서울 리전 AWS 기반 리소스와 EKS 클러스터 내부 설치
 - [local/](local/README.md) · 개발 PC에서 함께 실행할 서비스 이미지와 공통 의존성의 Compose 설정
 - [deploy/base/](deploy/base/README.md) · 환경 공통 Kubernetes 리소스 정의
 - [deploy/dev/](deploy/dev/README.md) · 개발 환경의 이미지와 실행 설정

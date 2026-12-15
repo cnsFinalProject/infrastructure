@@ -1,0 +1,11 @@
+apiVersion: vpcresources.k8s.aws/v1beta1
+kind: SecurityGroupPolicy
+metadata:
+  name: ai-database-access
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ai-service
+  securityGroups:
+    groupIds:
+      - {{ required "aiSecurityGroup is required" .Values.aiSecurityGroup | quote }}
