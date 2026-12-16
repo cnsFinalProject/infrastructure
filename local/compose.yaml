@@ -1,6 +1,6 @@
 name: barobaro-local
 services:
-  # 앱 DB: 서비스 6개의 스키마. 처음 켤 때만 db/ddl의 DDL과 서비스 계정을 만든다
+  # 앱 DB: 서비스 6개의 스키마. 처음 켤 때 빈 스키마와 계정만 만들고, 표는 서비스의 Flyway가 만든다
   mariadb:
     image: mariadb:11.4
     environment:
@@ -13,12 +13,7 @@ services:
       - "127.0.0.1:${LOCAL_DB_PORT:-3307}:3306"
     volumes:
       - mariadb-data:/var/lib/mysql
-      - ./db/ddl/01_user_db.sql:/docker-entrypoint-initdb.d/01_user_db.sql:ro
-      - ./db/ddl/02_contract_db.sql:/docker-entrypoint-initdb.d/02_contract_db.sql:ro
-      - ./db/ddl/03_document_db.sql:/docker-entrypoint-initdb.d/03_document_db.sql:ro
-      - ./db/ddl/04_trade_db.sql:/docker-entrypoint-initdb.d/04_trade_db.sql:ro
-      - ./db/ddl/05_notification_db.sql:/docker-entrypoint-initdb.d/05_notification_db.sql:ro
-      - ./db/ddl/06_admin_db.sql:/docker-entrypoint-initdb.d/06_admin_db.sql:ro
+      - ./db/init/00_app_schemas.sql:/docker-entrypoint-initdb.d/00_app_schemas.sql:ro
       - ./db/init/90_mariadb_users.sh:/docker-entrypoint-initdb.d/90_mariadb_users.sh:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
@@ -38,7 +33,7 @@ services:
       - "127.0.0.1:${LOCAL_OPENBANK_DB_PORT:-3316}:3306"
     volumes:
       - openbank-data:/var/lib/mysql
-      - ./db/ddl/07_openbank_db.sql:/docker-entrypoint-initdb.d/07_openbank_db.sql:ro
+      - ./db/init/00_openbank_schema.sql:/docker-entrypoint-initdb.d/00_openbank_schema.sql:ro
       - ./db/init/90_mariadb_users.sh:/docker-entrypoint-initdb.d/90_mariadb_users.sh:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
