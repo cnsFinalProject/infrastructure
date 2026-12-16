@@ -253,7 +253,8 @@ CREATE TABLE tb_ftf_rcd_l (
 --   dtbn_rmt_sn    교부(빌려준 돈 이체) 건 [→ trade_db.tb_rmt_t.sn, 다른 서비스라 값만 저장]
 --   dtbn_rfrnc_no  송금 요청번호 (API requestNo). 송금 시작 때 contract가 발급하고 trade가
 --                  tb_rmt_t.dmnd_no로 그대로 쓴다. 앱이 보낸 멱등 키(dtbn_idem_key)와는 다른
---                  값이다 (v1.4.2). 이체가 실패로 확정돼 CONCLUDED로 돌아오면 다음 시도 때 새 번호
+--                  값이다 (v1.4.2). 이체가 실패로 확정돼 CONCLUDED로 돌아오면 다음 시도 때 새 번호. 송금
+--                  시작 이벤트(disburse-requested)에 이 번호 · 금액 · 받는 계좌를 싣는다
 --   dtbn_idem_key  대여 송금 멱등 키 (API-CTR-23의 Idempotency-Key, 앱이 만든 UUID). 같은
 --                  키로 다시 오면 이 줄의 송금 요청번호로 첫 결과를 돌려준다. EVT-02 idemKey로 trade에
 --                  넘기고, trade는 (빌려준 사람, 이 키)로 한 번만 처리한다. DISBURSING이면 반드시 있다.
@@ -662,7 +663,8 @@ CREATE TABLE tb_chg_bndl_t (
 --   src_cd = AI로 들어오고, 여러 계약을 함께 바꾸면 묶음(tb_chg_bndl_t)에 묶인다. 묶음 요청은 묶음이 확정될 때
 --   함께 APPLIED가 되고, 확정 전에는 수락을 취소해 PENDING으로 돌아갈 수 있다(API-CTR-36) (v1.3.3).
 --   서명 중에 갚을 날이 지난 회차는 EXPIRED로 끝난 뒤 다음 연체 배치부터 연체로 본다(12-15 contract 담당 답,
---   연체 판정은 2차) (v1.4.2)
+--   연체 판정은 2차). 서명 중에도 갚기는 받으므로 둘째 서명 때 남은 돈이 새 일정 합과 다르면 409
+--   SCHEDULE_CHANGED로 서명을 막는다(API-CTR-22, 12-16 C안, 서비스) (v1.4.2)
 --
 -- 열 설명
 --   ctrt_sn        계약
@@ -678,8 +680,10 @@ CREATE TABLE tb_chg_bndl_t (
 --   src_cd         MANUAL (사람이 직접 씀) / AI (도우미 요청안을 보냄). API
 --                  ChangeRequest.source (v1.3.3)
 --   asst_drft_id   도우미 요청안 번호 (API assistantDraftId, ai_db
---                  tb_asst_drft_t.rls_id 값. DB가 달라 FK 없음). AI일 때 반드시 있다. 답이
---                  정해지면 이 번호를 실어 ai에 알린다(EVT-07) (v1.3.3)
+--                  tb_asst_drft_t.rls_id 값. DB가 달라 FK 없음). AI일 때 반드시 있다. 요청
+--                  상태가 바뀌면(보냄 · 수락 · 거절 · 만료 · 거둠 · 묶음 취소) 이 번호와 묶음 번호를 실어
+--                  outbox로 ai에 알린다(EVT-07, 12-15 ai 담당 요청 · API 명세 반영 확인 필요)
+--                  (v1.3.3)
 --   chg_bndl_sn    변경 묶음 (API batchId). 여러 계약을 함께 바꾸는 요청이면 채운다. 묶음 하나에 계약마다
 --                  요청 1줄 (v1.3.3)
 --   prp_cnd_cn     바꾸려는 일정 (회차 표시 · 날짜 · 금액). 합계가 남은 돈과 같은지는 서비스가 검사
@@ -890,20 +894,20 @@ CREATE TABLE tb_ctrt_stts_hstry_l (
 
 -- -----------------------------------------------------------------------------------------------------
 -- tb_otbx_evt_t · 아웃박스이벤트거래
---   보낼 이벤트. 상태 변경과 같은 트랜잭션으로 저장한 뒤 발행한다
+--   보낼 이벤트. 업무 데이터와 같은 트랜잭션으로 저장하고, 발행기(common OutboxRelay)가 sn 순서로 Kafka에
+--   보낸다. 공통 표라 모든 스키마에서 같은 모양 (common V1__common_tables.sql)
 --
 -- 열 설명
---   sn           순번
---   evt_id       이벤트 ID. 받는 쪽이 중복 처리 방지에 쓴다
---   aggr_sn      계약 ID
---   evt_type_cd  ContractSigned / DisbursementRequested (송금 선점. payload에
---                dtbn_rfrnc_no, 금액, 받는 계좌) / ContractDisbursed /
---                ContractCompleted / ContractCancelled / ChangeAnswered (도우미
---                요청안의 답, EVT-07. v1.3.3) 등
---   telgm_cn     이벤트 내용
---   trc_id       요청 추적 번호(X-Trace-Id). 발행할 때 Kafka 헤더에 싣는다 (12-14 공통 뼈대)
---   rtry_cnt     Kafka 발행 재시도 횟수. 실패하면 1 늘리고 다음 차례에 다시 보낸다 (12-14 공통 뼈대)
---   last_err_cn  마지막 발행 실패 사유. 성공하면 그대로 둔다 (12-14 공통 뼈대)
+--   sn           순번. 발행기가 이 순서로 보낸다
+--   evt_id       이벤트 ID (UUID). Kafka 헤더 eventId로 실어 받는 쪽이 중복 처리를 거른다
+--   aggr_sn      대상 ID. Kafka 키로 쓴다(같은 키는 보낸 순서대로 받는다). 계약 이벤트는 계약 ID, 회원
+--                이벤트는 회원 ID
+--   evt_type_cd  이벤트 이름 = Kafka 토픽 이름 (API 명세 이벤트 탭, 예: disburse-requested ·
+--                transfer-result · user-logged-out). 서비스별 목록은 API 명세에 있다
+--   telgm_cn     이벤트 내용 (API 명세 이벤트 탭의 내용 칸 JSON)
+--   trc_id       요청 추적 번호(X-Trace-Id). 발행할 때 Kafka 헤더에 싣는다
+--   rtry_cnt     Kafka 발행 재시도 횟수. 실패하면 1 늘리고 다음 차례에 다시 보낸다
+--   last_err_cn  마지막 발행 실패 사유. 성공하면 그대로 둔다
 --   stts_cd      PENDING / PUBLISHED
 --   pstg_dt      Kafka 발행 시각
 -- -----------------------------------------------------------------------------------------------------
@@ -935,12 +939,12 @@ CREATE TABLE tb_otbx_evt_t (
 
 -- -----------------------------------------------------------------------------------------------------
 -- tb_prcs_evt_l · 처리이벤트이력
---   같은 이벤트를 두 번 처리하지 않기 위한 기록
+--   같은 이벤트를 두 번 처리하지 않기 위한 기록. 업무 처리와 같은 트랜잭션에서 INSERT IGNORE로 넣고, 업무가 롤백되면 이
+--   줄도 사라진다. 공통 표라 모든 스키마에서 같은 모양 (common V1__common_tables.sql)
 --
 -- 열 설명
---   evt_id       처리한 이벤트 ID
---   evt_type_cd  처리한 이벤트 유형 (Kafka 토픽 이름). 문제가 생겼을 때 어떤 소식이었는지 본다 (12-14 공통
---                뼈대)
+--   evt_id       처리한 이벤트 ID (Kafka 헤더 eventId)
+--   evt_type_cd  처리한 이벤트 이름 (Kafka 토픽 이름). 문제가 생겼을 때 어떤 소식이었는지 본다
 --   prcs_dt      처리 시각
 -- -----------------------------------------------------------------------------------------------------
 CREATE TABLE tb_prcs_evt_l (

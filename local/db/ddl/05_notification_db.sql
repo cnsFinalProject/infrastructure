@@ -1,7 +1,7 @@
 -- =====================================================================================================
 -- 바로바로(Borrow) DB v1.4.2 · notification_db  (notification 서비스)
 --   푸시 기기 · 알림함 · 알림 설정 (웹소켓 · FCM 발송 주체)
---   테이블 5개: tb_istr_tkn_m, tb_noti_l, tb_noti_stng_m, tb_prcs_evt_l, shedlock
+--   테이블 6개: tb_istr_tkn_m, tb_noti_l, tb_noti_stng_m, tb_otbx_evt_t, tb_prcs_evt_l, shedlock
 --
 -- 읽는 법
 --   * COMMENT는 논리명(한글 이름)이고, 뜻과 규칙은 테이블 머리말의 '열 설명'에 있다.
@@ -122,13 +122,58 @@ CREATE TABLE tb_noti_stng_m (
 ) ENGINE=InnoDB COMMENT='알림설정기본';
 
 -- -----------------------------------------------------------------------------------------------------
--- tb_prcs_evt_l · 처리이벤트이력
---   같은 이벤트를 두 번 처리하지 않기 위한 기록
+-- tb_otbx_evt_t · 아웃박스이벤트거래
+--   보낼 이벤트. 업무 데이터와 같은 트랜잭션으로 저장하고, 발행기(common OutboxRelay)가 sn 순서로 Kafka에
+--   보낸다. 공통 표라 모든 스키마에서 같은 모양 (common V1__common_tables.sql)
 --
 -- 열 설명
---   evt_id       처리한 이벤트 ID
---   evt_type_cd  처리한 이벤트 유형 (Kafka 토픽 이름). 문제가 생겼을 때 어떤 소식이었는지 본다 (12-14 공통
---                뼈대)
+--   sn           순번. 발행기가 이 순서로 보낸다
+--   evt_id       이벤트 ID (UUID). Kafka 헤더 eventId로 실어 받는 쪽이 중복 처리를 거른다
+--   aggr_sn      대상 ID. Kafka 키로 쓴다(같은 키는 보낸 순서대로 받는다). 계약 이벤트는 계약 ID, 회원
+--                이벤트는 회원 ID
+--   evt_type_cd  이벤트 이름 = Kafka 토픽 이름 (API 명세 이벤트 탭, 예: disburse-requested ·
+--                transfer-result · user-logged-out). 서비스별 목록은 API 명세에 있다
+--   telgm_cn     이벤트 내용 (API 명세 이벤트 탭의 내용 칸 JSON)
+--   trc_id       요청 추적 번호(X-Trace-Id). 발행할 때 Kafka 헤더에 싣는다
+--   rtry_cnt     Kafka 발행 재시도 횟수. 실패하면 1 늘리고 다음 차례에 다시 보낸다
+--   last_err_cn  마지막 발행 실패 사유. 성공하면 그대로 둔다
+--   stts_cd      PENDING / PUBLISHED
+--   pstg_dt      Kafka 발행 시각
+-- -----------------------------------------------------------------------------------------------------
+CREATE TABLE tb_otbx_evt_t (
+  sn           BIGINT        NOT NULL  AUTO_INCREMENT                 COMMENT '일련번호',
+  evt_id       CHAR(36)      NOT NULL                                 COMMENT '이벤트아이디',
+  aggr_sn      BIGINT        NOT NULL                                 COMMENT '집합체일련번호',
+  evt_type_cd  VARCHAR(50)   NOT NULL                                 COMMENT '이벤트유형코드',
+  telgm_cn     JSON          NOT NULL                                 COMMENT '전문내용',
+  trc_id       VARCHAR(64)   NULL                                     COMMENT '추적아이디',
+  rtry_cnt     INT           NOT NULL  DEFAULT 0                      COMMENT '재시도수',
+  last_err_cn  VARCHAR(500)  NULL                                     COMMENT '최종오류내용',
+  stts_cd      VARCHAR(20)   NOT NULL  DEFAULT 'PENDING'              COMMENT '상태코드',
+  crt_dt       DATETIME(3)   NOT NULL  DEFAULT CURRENT_TIMESTAMP(3)   COMMENT '생성일시',
+  pstg_dt      DATETIME(3)   NULL                                     COMMENT '게시일시',
+  mdfcn_dt     DATETIME(3)   NOT NULL  DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
+      COMMENT '수정일시',
+
+  -- 키
+  PRIMARY KEY (sn),
+  UNIQUE KEY uk_otbx_evt_evt_id (evt_id),
+
+  -- 규칙 (CHECK)
+  CONSTRAINT ck_otbx_evt_stts_cd CHECK (stts_cd IN ('PENDING', 'PUBLISHED')),
+
+  -- 조회용 인덱스
+  KEY ix_otbx_evt_stts_cd_sn (stts_cd, sn)
+) ENGINE=InnoDB COMMENT='아웃박스이벤트거래';
+
+-- -----------------------------------------------------------------------------------------------------
+-- tb_prcs_evt_l · 처리이벤트이력
+--   같은 이벤트를 두 번 처리하지 않기 위한 기록. 업무 처리와 같은 트랜잭션에서 INSERT IGNORE로 넣고, 업무가 롤백되면 이
+--   줄도 사라진다. 공통 표라 모든 스키마에서 같은 모양 (common V1__common_tables.sql)
+--
+-- 열 설명
+--   evt_id       처리한 이벤트 ID (Kafka 헤더 eventId)
+--   evt_type_cd  처리한 이벤트 이름 (Kafka 토픽 이름). 문제가 생겼을 때 어떤 소식이었는지 본다
 --   prcs_dt      처리 시각
 -- -----------------------------------------------------------------------------------------------------
 CREATE TABLE tb_prcs_evt_l (

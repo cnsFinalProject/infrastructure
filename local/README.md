@@ -22,6 +22,7 @@ MariaDB는 설계와 같게 3대로 띄우고, ai 서비스는 PostgreSQL을 따
 | 끝 | 역할 | 계정 | 할 수 있는 것 |
 |---|---|---|---|
 | `_app` | 서비스가 접속하는 계정 | `user_app` `contract_app` `document_app` `trade_app` `notification_app` `admin_app` `openbank_app` `bank_a_app` `bank_b_app` `ai_app` | 자기 스키마의 데이터만 읽고 쓴다. 테이블을 만들거나 고치지 못한다 |
+| `_mig` | Flyway 마이그레이션 계정 | `user_mig` `contract_mig` `document_mig` `trade_mig` `notification_mig` `admin_mig` `openbank_mig` `bank_a_mig` `bank_b_mig` | 자기 스키마의 표를 만들고 고칠 수 있다(데이터 읽고 쓰기 포함). 서비스에 Flyway를 붙이면 이 계정으로 마이그레이션을 돌린다(지금은 아래 DDL이 처음 켤 때 표를 만든다). 다른 스키마는 못 본다 |
 | `_ro` | 읽기 전용 계정 | `recon_ro` | 오픈뱅킹과 두 은행 DB를 읽기만 한다. 오픈뱅킹 기록과 은행 원장이 맞는지 비교(대사)하거나 시험 · 시연에서 확인할 때 쓴다. 앱 코드는 쓰지 않는다 |
 | `_adm` | DB 담당이 직접 쓰는 관리 계정 | `app_adm` `openbank_adm` `bank_adm` `ai_adm` | 그 서버 스키마 전부에 모든 권한(테이블 만들기 · 고치기 포함)이 있다. 앱 설정에 넣지 않는다 |
 
