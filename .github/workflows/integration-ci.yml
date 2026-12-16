@@ -18,6 +18,7 @@ on:
       - deploy/dev/**
       - local/.env.example
       - local/compose.yaml
+      - local/db/**
       - tests/integration/**
   push:
     branches: [develop]
@@ -26,6 +27,7 @@ on:
       - deploy/dev/**
       - local/.env.example
       - local/compose.yaml
+      - local/db/**
       - tests/integration/**
 
 permissions:
