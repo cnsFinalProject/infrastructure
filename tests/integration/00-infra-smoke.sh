@@ -3,7 +3,7 @@ set -euo pipefail
 
 COMPOSE_CMD=(docker compose --env-file local/.env -f local/compose.yaml)
 
-# 서비스 Flyway가 쓸 빈 스키마와 계정을 확인한다: 스키마는 있고 표는 없다, _mig는 표를 만들 수 있다, _app은 못 만든다
+# 서비스 Flyway가 쓸 빈 스키마와 계정을 확인한다: 스키마는 있고 표는 없다, _mig는 표를 만들 수 있다, _app은 접속되고 표는 못 만든다
 check_flyway_db() {
   local svc=$1; shift
   local cid
@@ -28,8 +28,15 @@ check_flyway_db() {
       echo "ERROR: ${s}_mig가 $db에 표를 만들지 못한다" >&2
       exit 1
     fi
-    if "${COMPOSE_CMD[@]}" exec -T "$svc" sh -c "MYSQL_PWD=\"\$APP_DB_PASSWORD\" mariadb -u${s}_app -e 'CREATE TABLE $db.ci_smoke (id INT);'" >/dev/null 2>&1; then
-      echo "ERROR: ${s}_app이 $db에 표를 만들 수 있다 (막혀야 한다)" >&2
+    if ! "${COMPOSE_CMD[@]}" exec -T "$svc" sh -c "MYSQL_PWD=\"\$APP_DB_PASSWORD\" mariadb -u${s}_app $db -e 'SELECT 1;'" >/dev/null; then
+      echo "ERROR: ${s}_app으로 $db에 접속하지 못한다" >&2
+      exit 1
+    fi
+    # 권한 부족(1142)으로 거절돼야 한다. 계정이 없거나(1045) 다른 이유로 실패하면 통과시키지 않는다
+    local out
+    out="$("${COMPOSE_CMD[@]}" exec -T "$svc" sh -c "MYSQL_PWD=\"\$APP_DB_PASSWORD\" mariadb -u${s}_app -e 'CREATE TABLE $db.ci_smoke (id INT);'" 2>&1 || true)"
+    if ! printf '%s' "$out" | grep -q 'ERROR 1142'; then
+      echo "ERROR: ${s}_app의 표 만들기가 권한 부족(1142)으로 거절되지 않았다: $out" >&2
       exit 1
     fi
   done

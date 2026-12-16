@@ -48,18 +48,19 @@ DB를 다시 만들어야 하는 때는 아래 두 가지뿐이다. 다시 만�
 "SELECT table_schema, COUNT(*) AS tables, SUM(table_name = 'flyway_schema_history') AS history FROM information_schema.tables WHERE table_schema LIKE '%\_db' GROUP BY table_schema;" | docker compose exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot'
 ```
 
-**2. 백업.** 남길 데이터가 있을 때만 한다. 데이터만 빼서 저장소 밖(`$HOME`)에 둔다. 저장소 안에 두면 커밋될 수 있다.
+**2. 백업.** 남길 데이터가 있을 때만 한다. 데이터만 빼서 저장소 밖(`$HOME`)에 둔다. 저장소 안에 두면 커밋될 수 있다. Flyway 이력 표(`flyway_schema_history`)는 빼야 한다. 이미 Flyway를 적용한 다른 스키마의 이력이 들어가면, 새 DB에서 Flyway가 만든 이력과 겹쳐 되돌리기가 `ERROR 1062`로 멈춘다.
 
 ```powershell
-docker compose exec mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb-dump -uroot --no-create-info --no-create-db --skip-triggers --complete-insert --databases user_db contract_db document_db trade_db notification_db admin_db > /tmp/app-data.sql'
+docker compose exec mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb-dump -uroot --no-create-info --no-create-db --skip-triggers --complete-insert --ignore-table=user_db.flyway_schema_history --ignore-table=contract_db.flyway_schema_history --ignore-table=document_db.flyway_schema_history --ignore-table=trade_db.flyway_schema_history --ignore-table=notification_db.flyway_schema_history --ignore-table=admin_db.flyway_schema_history --databases user_db contract_db document_db trade_db notification_db admin_db > /tmp/app-data.sql'
 docker compose cp mariadb:/tmp/app-data.sql $HOME\app-data.sql
 ```
 
-**3. 다시 만들기.**
+**3. 다시 만들기.** 먼저 지울 볼륨 이름을 확인한다. 이름 앞부분은 Compose 프로젝트 이름이라 `.env`의 `COMPOSE_PROJECT_NAME`을 바꿨으면 기본값(`barobaro-local_mariadb-data`)과 다르다. 첫 줄에 나온 이름을 `docker volume rm`에 넣는다.
 
 ```powershell
+docker inspect -f '{{range .Mounts}}{{.Name}}{{end}}' $(docker compose ps -q mariadb)
 docker compose rm -sf mariadb
-docker volume rm barobaro-local_mariadb-data
+docker volume rm <첫 줄에 나온 이름>
 docker compose up -d mariadb
 ```
 
@@ -70,7 +71,7 @@ docker compose cp $HOME\app-data.sql mariadb:/tmp/app-data.sql
 docker compose exec mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot < /tmp/app-data.sql'
 ```
 
-모의 오픈뱅킹 DB는 `mariadb`를 `mariadb-openbank`로, 볼륨을 `barobaro-local_openbank-data`로, 스키마를 `openbank_db` 하나로 바꿔 실행한다. 서비스는 open-banking-service 하나다.
+모의 오픈뱅킹 DB는 `mariadb`를 `mariadb-openbank`로, 스키마를 `openbank_db` 하나로(`--ignore-table=openbank_db.flyway_schema_history`) 바꿔 실행한다. 볼륨 이름도 3단계 첫 줄로 확인한다. 서비스는 open-banking-service 하나다.
 
 **지우기 전에 먼저 시험해 보고 싶을 때.** 지금 DB는 멈추기만 하고 지우지 않는다. 이름이 다른 Compose 프로젝트로 빈 DB를 띄워 서비스가 뜨는지 본다. 포트가 같으므로 원래 DB를 먼저 멈춘다.
 
