@@ -6,7 +6,7 @@ services:
     environment:
       MARIADB_ROOT_PASSWORD: ${LOCAL_DB_PASSWORD:?set LOCAL_DB_PASSWORD in local/.env}
       APP_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?set LOCAL_DB_PASSWORD in local/.env}
-      DB_ACCOUNTS: "user_app:user_db contract_app:contract_db document_app:document_db trade_app:trade_db notification_app:notification_db admin_app:admin_db"
+      DB_ACCOUNTS: "user_app:user_db contract_app:contract_db document_app:document_db trade_app:trade_db notification_app:notification_db admin_app:admin_db user_mig:user_db:mig contract_mig:contract_db:mig document_mig:document_db:mig trade_mig:trade_db:mig notification_mig:notification_db:mig admin_mig:admin_db:mig"
       DB_ADMIN: app_adm
     command: ["--default-time-zone=+00:00", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     ports:
@@ -31,7 +31,7 @@ services:
     environment:
       MARIADB_ROOT_PASSWORD: ${LOCAL_DB_PASSWORD:?set LOCAL_DB_PASSWORD in local/.env}
       APP_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?set LOCAL_DB_PASSWORD in local/.env}
-      DB_ACCOUNTS: "openbank_app:openbank_db recon_ro:openbank_db:ro"
+      DB_ACCOUNTS: "openbank_app:openbank_db recon_ro:openbank_db:ro openbank_mig:openbank_db:mig"
       DB_ADMIN: openbank_adm
     command: ["--default-time-zone=+00:00", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     ports:
@@ -51,7 +51,7 @@ services:
     environment:
       MARIADB_ROOT_PASSWORD: ${LOCAL_DB_PASSWORD:?set LOCAL_DB_PASSWORD in local/.env}
       APP_DB_PASSWORD: ${LOCAL_DB_PASSWORD:?set LOCAL_DB_PASSWORD in local/.env}
-      DB_ACCOUNTS: "bank_a_app:mockbank_a_db bank_b_app:mockbank_b_db recon_ro:mockbank_a_db:ro recon_ro:mockbank_b_db:ro"
+      DB_ACCOUNTS: "bank_a_app:mockbank_a_db bank_b_app:mockbank_b_db recon_ro:mockbank_a_db:ro recon_ro:mockbank_b_db:ro bank_a_mig:mockbank_a_db:mig bank_b_mig:mockbank_b_db:mig"
       DB_ADMIN: bank_adm
     command: ["--default-time-zone=+00:00", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     ports:

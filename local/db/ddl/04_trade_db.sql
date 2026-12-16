@@ -25,61 +25,69 @@ USE trade_db;
 --   SUPERSEDED로 바꿀 수 없다(1451): 변경 적용(EVT-06)이 결과 모르는 갚기와 겹치면 trade는 덮어쓰지 말고
 --   갚기 결과가 정해진 뒤 남은 돈을 다시 맞춰 보고 적용하며, 갚은 회차는 대체 대상에서 뺀다. 단, 새 차용증 서명 중에 갚기가
 --   성공해 PAID가 된 회차는 미납 회차만 대체하는 문장에서 조용히 빠지므로(오류 없음), 서명안대로 새 회차를 넣으면 갚은 돈이 새
---   일정에 다시 생긴다(시험 T4-30). DB로는 막을 수 없어 trade · contract가 둘째 서명 직전과 적용 때 남은 돈
---   · 미납 회차와 새 일정 합을 대조하고 다르면 보류한다(담당 답 대기). 결과가 나오기 전에 회차를 PAID로 먼저 바꾸는 것은
---   DB가 막지 않으므로 trade가 성공을 확인한 뒤에만 PAID로 바꾼다. 연체 판정은 갚기 상태로 나눈다: 결과
---   모름(UNKNOWN)이면 기한이 지나면 연체로 볼 수 있고 입금이 확인되면 푼다. 반환 보류(RETURN_HELD)면 새 연체
---   판정과 연체 알림을 하지 않고(이미 연체면 그대로), 반환이 끝나 FAILED가 된 뒤 다음 판정부터 다시 본다(F-TR-08 ·
---   22). DB는 SCHEDULED → OVERDUE를 막지 않으므로(막으면 이미 연체인 회차까지 막힘) trade가 연체 갱신과
---   알림 직전에 보류 여부를 다시 확인한다 (v1.4.2)
+--   일정에 다시 생긴다(시험 T4-30). DB로는 막을 수 없어 두 번 대조한다(12-16 trade 담당 C안): contract가
+--   둘째 서명 때 남은 돈이 새 일정 합과 같은지 다시 확인해 다르면 409 SCHEDULE_CHANGED로 서명을 막고(변경은
+--   적용되지 않음, 바뀐 남은 돈으로 다시 요청), trade도 변경 적용(EVT-06) 때 미납 합과 새 일정 합이 다르면 적용하지
+--   않고 운영자 알람을 보낸다. 서명 확인과 적용 사이에 갚기가 성공할 수 있어 trade 대조는 빠뜨릴 수 없다(1451은 결과
+--   모르는 갚기만 막는다). 결과가 나오기 전에 회차를 PAID로 먼저 바꾸는 것은 DB가 막지 않으므로 trade가 성공을 확인한
+--   뒤에만 PAID로 바꾼다. 매일 연체를 판정할 때 결과를 모르는 갚기(REQUESTED · UNKNOWN)나 반환
+--   보류(RETURN_HELD) 갚기가 걸린 회차는 새 연체 판정과 연체 알림에서 뺀다(이미 연체면 그대로, 12-16 trade 담당
+--   답). 갚기 결과가 정해진 뒤 다음 판정부터 다시 본다(F-TR-08 · 22). DB는 SCHEDULED → OVERDUE를 막지
+--   않으므로(막으면 이미 연체인 회차까지 막힘) trade가 연체 갱신과 알림 직전에 보류 여부를 다시 확인한다 (v1.4.2)
 --
 -- 열 설명
---   ctrt_sn        계약 [→ contract_db.tb_ctrt_m.sn, 다른 서비스라 값만 저장]
---   ctrt_ver_no    이 일정을 만든 문서 버전. 변경 합의가 되면 새 버전으로 다시 만든다
---   doc_no         이 버전의 차용증 번호 (API contractNo). 처음 일정은 대여 송금의 문서번호, 변경 뒤
---                  일정은 변경 수락 이벤트(EVT-06)가 준 새 차용증 번호. 갚을 때 효력이 있던 차용증 번호로 영수증
---                  이벤트(EVT-08)에 싣는다 (v1.4, API v0.6.18)
---   inst_no        버전 안 정렬 순서 (1부터). 화면에 보이는 회차 이름은 inst_indct_nm
---   inst_indct_nm  회차 표시. 나눈 회차는 구분자로 잇는다: 2 → 2-1 · 2-2, 2-1을 다시 나누면 2-1-1
---                  (12-08 분할의 분할)
---   up_inst_sn     나뉘기 전 원래 회차 (같은 계약). 나눈 회차가 아니면 비움
---   dudt_ymd       납부 기한
---   prn_clm_amt    이 회차에 갚을 원금
---   int_clm_amt    이 회차에 갚을 이자
---   clm_amt        생성 컬럼. 이 회차에 갚을 돈 전체(원금 + 이자, 1차는 원금만). 갚기 송금의 금액이 이 값과
---                  같아야 한다(복합 FK, 나눠 내기 없음) (v1.4.2)
---   pay_prn_amt    갚은 원금. 갚기 송금의 입금이 성공한 트랜잭션에서 채운다
---   pay_int_amt    갚은 이자
---   stts_cd        SCHEDULED (v1.3.1: PENDING에서 API 이름으로) / PAID (회차 금액을 다
---                  갚음, 이때 영수증) / OVERDUE / SUPERSEDED (변경 합의로 새 버전 일정에 대체됨).
---                  일부 납부는 12-07에 뺐고 「일부 갚음」 상태도 두지 않는다(12-15 trade 담당 확인)
---   vld_flag       생성 컬럼. 대체되지 않은 회차(SCHEDULED · OVERDUE · PAID)면 1,
---                  대체됐으면(SUPERSEDED) NULL. 실패하지 않은 갚기 송금이 복합 FK로 이 값을 잡아, 결과를
---                  모르거나 성공한 갚기가 걸린 회차는 SUPERSEDED로 바꿀 수 없고 대체된 회차에는 새 갚기가
---                  들어가지 않는다 (v1.4.2)
+--   ctrt_sn            계약 [→ contract_db.tb_ctrt_m.sn, 다른 서비스라 값만 저장]
+--   ctrt_ver_no        이 일정을 만든 문서 버전. 변경 합의가 되면 새 버전으로 다시 만든다
+--   doc_no             이 버전의 차용증 번호 (API contractNo). 처음 일정은 대여 송금의 문서번호, 변경
+--                      뒤 일정은 변경 수락 이벤트(EVT-06)가 준 새 차용증 번호. 갚을 때 효력이 있던 차용증
+--                      번호로 영수증 이벤트(EVT-08)에 싣는다 (v1.4, API v0.6.18)
+--   inst_no            버전 안 정렬 순서 (1부터). 화면에 보이는 회차 이름은 inst_indct_nm
+--   inst_indct_nm      회차 표시. 나눈 회차는 구분자로 잇는다: 2 → 2-1 · 2-2, 2-1을 다시 나누면
+--                      2-1-1 (12-08 분할의 분할)
+--   up_inst_sn         나뉘기 전 원래 회차 (같은 계약). 나눈 회차가 아니면 비움
+--   dudt_ymd           납부 기한
+--   prn_clm_amt        이 회차에 갚을 원금
+--   int_clm_amt        이 회차에 갚을 이자
+--   clm_amt            생성 컬럼. 이 회차에 갚을 돈 전체(원금 + 이자, 1차는 원금만). 갚기 송금의 금액이 이
+--                      값과 같아야 한다(복합 FK, 나눠 내기 없음) (v1.4.2)
+--   pay_prn_amt        갚은 원금. 갚기 송금의 입금이 성공한 트랜잭션에서 채운다
+--   pay_int_amt        갚은 이자
+--   stts_cd            SCHEDULED (v1.3.1: PENDING에서 API 이름으로) / PAID (회차 금액을
+--                      다 갚음, 이때 영수증) / OVERDUE / SUPERSEDED (변경 합의로 새 버전 일정에
+--                      대체됨). 일부 납부는 12-07에 뺐고 「일부 갚음」 상태도 두지 않는다(12-15 trade
+--                      담당 확인)
+--   vld_flag           생성 컬럼. 대체되지 않은 회차(SCHEDULED · OVERDUE · PAID)면 1,
+--                      대체됐으면(SUPERSEDED) NULL. 실패하지 않은 갚기 송금이 복합 FK로 이 값을 잡아,
+--                      결과를 모르거나 성공한 갚기가 걸린 회차는 SUPERSEDED로 바꿀 수 없고 대체된 회차에는 새
+--                      갚기가 들어가지 않는다 (v1.4.2)
+--   arg_noti_sndng_dt  연체 알림 신호를 보낸 시각. 비어 있으면 아직 안 보냄, 값이 있으면 보냄. 매일 09:00에
+--                      OVERDUE이면서 이 값이 빈 회차만 골라 notification에 신호를 보내고 같은
+--                      트랜잭션에서 채운다(회차마다 한 번만 알림). 일정 변경으로 새로 만든 회차는 빈 값으로 시작한다
+--                      (12-16)
 -- -----------------------------------------------------------------------------------------------------
 CREATE TABLE tb_rpmt_inst_d (
-  sn             BIGINT       NOT NULL  AUTO_INCREMENT                 COMMENT '일련번호',
-  ctrt_sn        BIGINT       NOT NULL                                 COMMENT '계약일련번호',
-  ctrt_ver_no    INT          NOT NULL                                 COMMENT '계약버전번호',
-  doc_no         VARCHAR(30)  NOT NULL                                 COMMENT '문서번호',
-  inst_no        INT          NOT NULL                                 COMMENT '회차번호',
-  inst_indct_nm  VARCHAR(20)  NOT NULL                                 COMMENT '회차표시명',
-  up_inst_sn     BIGINT       NULL                                     COMMENT '상위회차일련번호',
-  dudt_ymd       DATE         NOT NULL                                 COMMENT '납기일자',
-  prn_clm_amt    BIGINT       NOT NULL                                 COMMENT '원금청구금액',
-  int_clm_amt    BIGINT       NOT NULL                                 COMMENT '이자청구금액',
-  clm_amt        BIGINT
+  sn                 BIGINT       NOT NULL  AUTO_INCREMENT                 COMMENT '일련번호',
+  ctrt_sn            BIGINT       NOT NULL                                 COMMENT '계약일련번호',
+  ctrt_ver_no        INT          NOT NULL                                 COMMENT '계약버전번호',
+  doc_no             VARCHAR(30)  NOT NULL                                 COMMENT '문서번호',
+  inst_no            INT          NOT NULL                                 COMMENT '회차번호',
+  inst_indct_nm      VARCHAR(20)  NOT NULL                                 COMMENT '회차표시명',
+  up_inst_sn         BIGINT       NULL                                     COMMENT '상위회차일련번호',
+  dudt_ymd           DATE         NOT NULL                                 COMMENT '납기일자',
+  prn_clm_amt        BIGINT       NOT NULL                                 COMMENT '원금청구금액',
+  int_clm_amt        BIGINT       NOT NULL                                 COMMENT '이자청구금액',
+  clm_amt            BIGINT
       GENERATED ALWAYS AS (prn_clm_amt + int_clm_amt) STORED
       COMMENT '청구금액',
-  pay_prn_amt    BIGINT       NOT NULL  DEFAULT 0                      COMMENT '납부원금금액',
-  pay_int_amt    BIGINT       NOT NULL  DEFAULT 0                      COMMENT '납부이자금액',
-  stts_cd        VARCHAR(20)  NOT NULL                                 COMMENT '상태코드',
-  vld_flag       TINYINT
+  pay_prn_amt        BIGINT       NOT NULL  DEFAULT 0                      COMMENT '납부원금금액',
+  pay_int_amt        BIGINT       NOT NULL  DEFAULT 0                      COMMENT '납부이자금액',
+  stts_cd            VARCHAR(20)  NOT NULL                                 COMMENT '상태코드',
+  vld_flag           TINYINT
       GENERATED ALWAYS AS (CASE WHEN stts_cd <> 'SUPERSEDED' THEN 1 END) STORED
       COMMENT '유효플래그',
-  crt_dt         DATETIME(3)  NOT NULL  DEFAULT CURRENT_TIMESTAMP(3)   COMMENT '생성일시',
-  mdfcn_dt       DATETIME(3)  NOT NULL  DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
+  arg_noti_sndng_dt  DATETIME(3)  NULL                                     COMMENT '연체알림발송일시',
+  crt_dt             DATETIME(3)  NOT NULL  DEFAULT CURRENT_TIMESTAMP(3)   COMMENT '생성일시',
+  mdfcn_dt           DATETIME(3)  NOT NULL  DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
       COMMENT '수정일시',
 
   -- 키
@@ -140,7 +148,10 @@ CREATE TABLE tb_rpmt_inst_d (
 --   amt                  금액 (원). 합의된 금액으로 고정. CHECK로 0보다 커야 한다
 --   schdl_cn             상환 일정 (회차별 날짜 · 금액). 대여 송금이면 반드시 담는다(회차가 하나 이상인 배열,
 --                        v1.4.1). 버튼을 누른 때 값으로 저장하고 고치지 않으며, 입금이 성공하면 이 값으로
---                        회차 줄을 만든다 (v1.4)
+--                        회차 줄을 만든다 (v1.4). DB는 배열 · 1개 이상만 본다. 원소는 trade가 대여
+--                        송금 쪽지(EVT-02)를 저장하기 전에 검사한다: 원소가 null이 아님, 회차 번호 ·
+--                        날짜 · 금액 필수, 금액 > 0, 날짜 순서, 합계 = 원금. 실패하면 이 줄을 만들지
+--                        않고(돈은 안 움직임) contract에 실패로 알리고 운영자 알람 (12-16)
 --   addrse_nm_idnty_dt   이체 직전에 수취 계좌 예금주와 계약서상 실명이 같음을 확인한 시각
 --   stts_cd              내부 값 (API 코드 정의 transfer.status 내부, v1.3.1):
 --                        REQUESTED / SUCCEEDED / FAILED / UNKNOWN (결과 모름, 조회로
@@ -426,19 +437,20 @@ CREATE TABLE tb_opbk_user_tkn_m (
 
 -- -----------------------------------------------------------------------------------------------------
 -- tb_otbx_evt_t · 아웃박스이벤트거래
---   보낼 이벤트. 이체 결과 · 상환 반영과 같은 트랜잭션으로 저장해 교부 · 상환 기록이 빠지지 않게 한다
+--   보낼 이벤트. 업무 데이터와 같은 트랜잭션으로 저장하고, 발행기(common OutboxRelay)가 sn 순서로 Kafka에
+--   보낸다. 공통 표라 모든 스키마에서 같은 모양 (common V1__common_tables.sql)
 --
 -- 열 설명
---   sn           순번
---   evt_id       이벤트 ID. 받는 쪽이 중복 처리 방지에 쓴다
---   aggr_sn      계약 ID (Kafka 키)
---   evt_type_cd  TransferCompleted / TransferFailed / TransferUnresolved /
---                RepaymentRecorded / InstallmentPaid (영수증 발급 신호) /
---                ScheduleOverdue / ContractFullyRepaid
---   telgm_cn     이벤트 내용 (계약 ID, 문서번호, 금액, 용도, 오픈뱅킹 거래 ID 등)
---   trc_id       요청 추적 번호(X-Trace-Id). 발행할 때 Kafka 헤더에 싣는다 (12-14 공통 뼈대)
---   rtry_cnt     Kafka 발행 재시도 횟수. 실패하면 1 늘리고 다음 차례에 다시 보낸다 (12-14 공통 뼈대)
---   last_err_cn  마지막 발행 실패 사유. 성공하면 그대로 둔다 (12-14 공통 뼈대)
+--   sn           순번. 발행기가 이 순서로 보낸다
+--   evt_id       이벤트 ID (UUID). Kafka 헤더 eventId로 실어 받는 쪽이 중복 처리를 거른다
+--   aggr_sn      대상 ID. Kafka 키로 쓴다(같은 키는 보낸 순서대로 받는다). 계약 이벤트는 계약 ID, 회원
+--                이벤트는 회원 ID
+--   evt_type_cd  이벤트 이름 = Kafka 토픽 이름 (API 명세 이벤트 탭, 예: disburse-requested ·
+--                transfer-result · user-logged-out). 서비스별 목록은 API 명세에 있다
+--   telgm_cn     이벤트 내용 (API 명세 이벤트 탭의 내용 칸 JSON)
+--   trc_id       요청 추적 번호(X-Trace-Id). 발행할 때 Kafka 헤더에 싣는다
+--   rtry_cnt     Kafka 발행 재시도 횟수. 실패하면 1 늘리고 다음 차례에 다시 보낸다
+--   last_err_cn  마지막 발행 실패 사유. 성공하면 그대로 둔다
 --   stts_cd      PENDING / PUBLISHED
 --   pstg_dt      Kafka 발행 시각
 -- -----------------------------------------------------------------------------------------------------
@@ -470,12 +482,12 @@ CREATE TABLE tb_otbx_evt_t (
 
 -- -----------------------------------------------------------------------------------------------------
 -- tb_prcs_evt_l · 처리이벤트이력
---   같은 이벤트를 두 번 처리하지 않기 위한 기록
+--   같은 이벤트를 두 번 처리하지 않기 위한 기록. 업무 처리와 같은 트랜잭션에서 INSERT IGNORE로 넣고, 업무가 롤백되면 이
+--   줄도 사라진다. 공통 표라 모든 스키마에서 같은 모양 (common V1__common_tables.sql)
 --
 -- 열 설명
---   evt_id       처리한 이벤트 ID
---   evt_type_cd  처리한 이벤트 유형 (Kafka 토픽 이름). 문제가 생겼을 때 어떤 소식이었는지 본다 (12-14 공통
---                뼈대)
+--   evt_id       처리한 이벤트 ID (Kafka 헤더 eventId)
+--   evt_type_cd  처리한 이벤트 이름 (Kafka 토픽 이름). 문제가 생겼을 때 어떤 소식이었는지 본다
 --   prcs_dt      처리 시각
 -- -----------------------------------------------------------------------------------------------------
 CREATE TABLE tb_prcs_evt_l (
