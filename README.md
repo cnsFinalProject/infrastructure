@@ -13,13 +13,13 @@
 
 ## 로컬 실행
 
-`local/`에서 PowerShell로 실행한다.
+`local/`에서 실행한다. Windows는 Git Bash, 맥은 터미널.
 
-```powershell
-.\dev-up.ps1                # Compose + 서비스 전부 띄우기
-.\dev-up.ps1 -Skip user     # user는 빼고 (IntelliJ로 따로 띄울 때)
-.\dev-up.ps1 -Logs          # 서비스마다 로그 창 열기
-.\dev-down.ps1              # 서비스 끄기 (Compose는 유지)
+```bash
+./dev-up.sh                 # Compose + 서비스 전부 띄우기
+./dev-up.sh --skip user     # user는 빼고 (IntelliJ로 따로 띄울 때)
+./dev-up.sh --logs          # 서비스마다 로그 창 열기
+./dev-down.sh               # 서비스 끄기 (Compose는 유지)
 ```
 
 ## 이미지 빌드와 배포

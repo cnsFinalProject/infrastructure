@@ -4,11 +4,11 @@
 
 팀원은 작업하는 서비스만 IntelliJ에서 `local` 프로필로 실행하고, 나머지는 필요한 이미지를 Compose로 실행한다. 로컬 JVM은 MariaDB에 `localhost:3307`로 연결한다. 호스트 포트를 바꾸려면 개인 `.env`에서 `LOCAL_DB_PORT`를 설정한다. Compose 내부에서는 `mariadb:3306`을 사용한다. Valkey는 로컬 JVM에서 `localhost:6379`, Compose 내부에서 `valkey:6379`로 연결한다.
 
-로컬 DB 비밀번호는 Compose와 각 서비스 `application-local.yaml`의 기본값 `local`로 맞춰 두었다. DB 포트가 `127.0.0.1`에만 열리므로 바꾸지 않아도 된다. 포트나 비밀번호를 바꿀 때만 `Copy-Item .env.example .env`로 개인 `.env`를 만든다. 비밀번호를 바꾸면 서비스 실행 환경(IntelliJ 실행 설정의 환경 변수)에도 같은 `LOCAL_DB_PASSWORD`를 준다. `dev-up.ps1`은 `.env` 값을 서비스에 넘긴다. DB 계정은 볼륨이 비어 있을 때 한 번만 만들어지므로 이미 만든 DB의 비밀번호는 바뀌지 않는다(아래 'DB 계정이 바뀌었을 때').
+로컬 DB 비밀번호는 Compose와 각 서비스 `application-local.yaml`의 기본값 `local`로 맞춰 두었다. DB 포트가 `127.0.0.1`에만 열리므로 바꾸지 않아도 된다. 포트나 비밀번호를 바꿀 때만 `cp .env.example .env`로 개인 `.env`를 만든다. 비밀번호를 바꾸면 서비스 실행 환경(IntelliJ 실행 설정의 환경 변수)에도 같은 `LOCAL_DB_PASSWORD`를 준다. `dev-up.sh`는 `.env` 값을 서비스에 넘긴다. DB 계정은 볼륨이 비어 있을 때 한 번만 만들어지므로 이미 만든 DB의 비밀번호는 바뀌지 않는다(아래 'DB 계정이 바뀌었을 때').
 
 ## 서비스 포트
 
-실행 방법은 [최상단 README](../README.md#로컬-실행). 막히면 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, JDK 21 필요, 로그는 `logs/<이름>.log`.
+실행 방법은 [최상단 README](../README.md#로컬-실행). JDK 21 필요, 로그는 `logs/<이름>.log`.
 
 | 이름 | 앱 포트 | 디버그 포트 |
 |---|---|---|
