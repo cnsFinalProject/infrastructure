@@ -50,7 +50,7 @@ MariaDB는 설계와 같게 3대로 띄우고, ai 서비스는 PostgreSQL을 따
 
 볼륨을 지우지 않는다. 서비스 저장소를 받고 서비스를 켜면 Flyway가 새 번호 파일만 더 올린다. 로그에 `Successfully applied`가 나오면 된다.
 
-DB를 다시 만들어야 하는 때는 아래 두 가지뿐이다. 다시 만들면 그 DB 볼륨의 로컬 데이터가 모두 지워진다. 앱 DB 볼륨 하나에 서비스 6개의 데이터가 함께 들어 있다. 명령은 이 폴더에서 PowerShell로 실행한다.
+DB를 다시 만들어야 하는 때는 아래 두 가지뿐이다. 다시 만들면 그 DB 볼륨의 로컬 데이터가 모두 지워진다. 앱 DB 볼륨 하나에 서비스 6개의 데이터가 함께 들어 있다. 명령은 이 폴더에서 Git Bash(맥은 터미널)로 실행한다.
 
 - **옛 DDL이 만든 표가 남아 있을 때.** 표는 있는데 `flyway_schema_history`가 없는 스키마가 그렇다. 서비스가 `Found non-empty schema(s) ... but no schema history table`로 뜨지 않는다. 이 변경(표를 Flyway로) 전에 DB를 띄운 적이 있으면 한 번 생긴다.
 - **DB 계정이 바뀌었을 때.** 계정은 볼륨이 비어 있을 때 처음 한 번만 만든다.
@@ -59,20 +59,20 @@ DB를 다시 만들어야 하는 때는 아래 두 가지뿐이다. 다시 만�
 
 **1. 대상 확인.** `tables`가 1 이상인데 `history`가 0인 스키마가 옛 DDL 스키마다. 그런 줄이 없으면 다시 만들지 않는다(계정이 바뀐 경우는 빼고).
 
-```powershell
-"SELECT table_schema, COUNT(*) AS tables, SUM(table_name = 'flyway_schema_history') AS history FROM information_schema.tables WHERE table_schema LIKE '%\_db' GROUP BY table_schema;" | docker compose exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot'
+```bash
+echo "SELECT table_schema, COUNT(*) AS tables, SUM(table_name = 'flyway_schema_history') AS history FROM information_schema.tables WHERE table_schema LIKE '%\_db' GROUP BY table_schema;" | docker compose exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot'
 ```
 
-**2. 백업.** 남길 데이터가 있을 때만 한다. 데이터만 빼서 저장소 밖(`$HOME`)에 둔다. 저장소 안에 두면 커밋될 수 있다. Flyway 이력 표(`flyway_schema_history`)는 빼야 한다. 이미 Flyway를 적용한 다른 스키마의 이력이 들어가면, 새 DB에서 Flyway가 만든 이력과 겹쳐 되돌리기가 `ERROR 1062`로 멈춘다.
+**2. 백업.** 남길 데이터가 있을 때만 한다. 데이터만 빼서 저장소 밖(홈 폴더 `~`)에 둔다. 저장소 안에 두면 커밋될 수 있다. Flyway 이력 표(`flyway_schema_history`)는 빼야 한다. 이미 Flyway를 적용한 다른 스키마의 이력이 들어가면, 새 DB에서 Flyway가 만든 이력과 겹쳐 되돌리기가 `ERROR 1062`로 멈춘다.
 
-```powershell
-docker compose exec mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb-dump -uroot --no-create-info --no-create-db --skip-triggers --complete-insert --ignore-table=user_db.flyway_schema_history --ignore-table=contract_db.flyway_schema_history --ignore-table=document_db.flyway_schema_history --ignore-table=trade_db.flyway_schema_history --ignore-table=notification_db.flyway_schema_history --ignore-table=admin_db.flyway_schema_history --databases user_db contract_db document_db trade_db notification_db admin_db > /tmp/app-data.sql'
-docker compose cp mariadb:/tmp/app-data.sql $HOME\app-data.sql
+```bash
+docker compose exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb-dump -uroot --no-create-info --no-create-db --skip-triggers --complete-insert --ignore-table=user_db.flyway_schema_history --ignore-table=contract_db.flyway_schema_history --ignore-table=document_db.flyway_schema_history --ignore-table=trade_db.flyway_schema_history --ignore-table=notification_db.flyway_schema_history --ignore-table=admin_db.flyway_schema_history --databases user_db contract_db document_db trade_db notification_db admin_db > /tmp/app-data.sql'
+docker compose cp mariadb:/tmp/app-data.sql ~/app-data.sql
 ```
 
 **3. 다시 만들기.** 먼저 지울 볼륨 이름을 확인한다. 이름 앞부분은 Compose 프로젝트 이름이라 `.env`의 `COMPOSE_PROJECT_NAME`을 바꿨으면 기본값(`barobaro-local_mariadb-data`)과 다르다. 첫 줄에 나온 이름을 `docker volume rm`에 넣는다.
 
-```powershell
+```bash
 docker inspect -f '{{range .Mounts}}{{.Name}}{{end}}' $(docker compose ps -q mariadb)
 docker compose rm -sf mariadb
 docker volume rm <첫 줄에 나온 이름>
@@ -81,23 +81,23 @@ docker compose up -d mariadb
 
 **4. 되돌리기.** 백업했을 때만 한다. 서비스 6개를 한 번씩 켜서 Flyway가 표를 만든 다음에 실행한다. 표가 없으면 `Table ... doesn't exist`로 멈춘다. 옛 DDL과 Flyway가 만드는 표는 구조가 같아서 데이터만 넣으면 된다.
 
-```powershell
-docker compose cp $HOME\app-data.sql mariadb:/tmp/app-data.sql
-docker compose exec mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot < /tmp/app-data.sql'
+```bash
+docker compose cp ~/app-data.sql mariadb:/tmp/app-data.sql
+docker compose exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot < /tmp/app-data.sql'
 ```
 
 모의 오픈뱅킹 DB는 `mariadb`를 `mariadb-openbank`로, 스키마를 `openbank_db` 하나로(`--ignore-table=openbank_db.flyway_schema_history`) 바꿔 실행한다. 볼륨 이름도 3단계 첫 줄로 확인한다. 서비스는 open-banking-service 하나다.
 
 **지우기 전에 먼저 시험해 보고 싶을 때.** 지금 DB는 멈추기만 하고 지우지 않는다. 이름이 다른 Compose 프로젝트로 빈 DB를 띄워 서비스가 뜨는지 본다. 포트가 같으므로 원래 DB를 먼저 멈춘다.
 
-```powershell
+```bash
 docker compose stop mariadb
 docker compose -p barobaro-fwcheck up -d mariadb
 ```
 
 서비스를 켜서 확인한 뒤 시험용 DB를 지우고 원래 DB를 다시 켠다. 데이터는 그대로다. 그다음 위 1~4를 진행한다.
 
-```powershell
+```bash
 docker compose -p barobaro-fwcheck down -v
 docker compose start mariadb
 ```
