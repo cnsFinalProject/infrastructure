@@ -65,8 +65,7 @@ echo "SELECT table_schema, COUNT(*) AS tables, SUM(table_name = 'flyway_schema_h
 **2. 백업.** 남길 데이터가 있을 때만 한다. 데이터만 빼서 저장소 밖(홈 폴더 `~`)에 둔다. 저장소 안에 두면 커밋될 수 있다. Flyway 이력 표(`flyway_schema_history`)는 빼야 한다. 이미 Flyway를 적용한 다른 스키마의 이력이 들어가면, 새 DB에서 Flyway가 만든 이력과 겹쳐 되돌리기가 `ERROR 1062`로 멈춘다.
 
 ```bash
-docker compose exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb-dump -uroot --no-create-info --no-create-db --skip-triggers --complete-insert --ignore-table=user_db.flyway_schema_history --ignore-table=contract_db.flyway_schema_history --ignore-table=document_db.flyway_schema_history --ignore-table=trade_db.flyway_schema_history --ignore-table=notification_db.flyway_schema_history --ignore-table=admin_db.flyway_schema_history --databases user_db contract_db document_db trade_db notification_db admin_db > /tmp/app-data.sql'
-docker compose cp mariadb:/tmp/app-data.sql ~/app-data.sql
+docker compose exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb-dump -uroot --no-create-info --no-create-db --skip-triggers --complete-insert --ignore-table=user_db.flyway_schema_history --ignore-table=contract_db.flyway_schema_history --ignore-table=document_db.flyway_schema_history --ignore-table=trade_db.flyway_schema_history --ignore-table=notification_db.flyway_schema_history --ignore-table=admin_db.flyway_schema_history --databases user_db contract_db document_db trade_db notification_db admin_db' > ~/app-data.sql
 ```
 
 **3. 다시 만들기.** 먼저 지울 볼륨 이름을 확인한다. 이름 앞부분은 Compose 프로젝트 이름이라 `.env`의 `COMPOSE_PROJECT_NAME`을 바꿨으면 기본값(`barobaro-local_mariadb-data`)과 다르다. 첫 줄에 나온 이름을 `docker volume rm`에 넣는다.
@@ -81,21 +80,19 @@ docker compose up -d mariadb
 **4. 되돌리기.** 백업했을 때만 한다. 서비스 6개를 한 번씩 켜서 Flyway가 표를 만든 다음에 실행한다. 표가 없으면 `Table ... doesn't exist`로 멈춘다. 옛 DDL과 Flyway가 만드는 표는 구조가 같아서 데이터만 넣으면 된다.
 
 ```bash
-docker compose cp ~/app-data.sql mariadb:/tmp/app-data.sql
-docker compose exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot < /tmp/app-data.sql'
+docker compose exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot' < ~/app-data.sql
 ```
 
 모의 오픈뱅킹 DB는 Compose 서비스 이름 `mariadb`를 `mariadb-openbank`로, 스키마를 `openbank_db` 하나로(`--ignore-table=openbank_db.flyway_schema_history`), 파일 이름 `app-data.sql`을 `openbank-data.sql`로 바꿔 실행한다. 컨테이너 안 명령(`mariadb` · `mariadb-dump`)은 그대로다. 파일 이름을 바꾸지 않으면 앱 DB 백업을 덮어쓴다. 볼륨 이름도 3단계 첫 줄로 확인한다. 서비스는 open-banking-service 하나다.
 
 모의 은행 DB는 두 은행을 함께 백업한다. 명령이 세 단계로 나뉜다. 앞 단계가 오류 없이 끝났을 때만 다음 단계를 실행한다.
 
-**은행 1) 백업.** bank-service(은행 A · B)를 먼저 끈다. 백업마다 새 파일 이름을 쓰고, 덤프 · 복사가 실패하거나 덤프가 끝까지 쓰이지 않았으면 오류를 내고 멈춘다. 오류가 나면 2)로 가지 않는다.
+**은행 1) 백업.** bank-service(은행 A · B)를 먼저 끈다. 백업마다 새 파일 이름을 쓰고, 덤프가 실패하거나 끝까지 쓰이지 않았으면 오류를 내고 멈춘다. 오류가 나면 2)로 가지 않는다.
 
 ```bash
 (
   bak="$HOME/bank-data-$(date +%Y%m%d-%H%M%S).sql"
-  docker compose exec -T mariadb-bank sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb-dump -uroot --no-create-info --no-create-db --skip-triggers --complete-insert --ignore-table=mockbank_a_db.flyway_schema_history --ignore-table=mockbank_b_db.flyway_schema_history --databases mockbank_a_db mockbank_b_db > /tmp/bank-data.sql' || { echo '은행 덤프 실패: 볼륨을 지우지 않는다'; exit 1; }
-  docker compose cp mariadb-bank:/tmp/bank-data.sql "$bak" || { echo '백업 파일 복사 실패: 볼륨을 지우지 않는다'; exit 1; }
+  docker compose exec -T mariadb-bank sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb-dump -uroot --no-create-info --no-create-db --skip-triggers --complete-insert --ignore-table=mockbank_a_db.flyway_schema_history --ignore-table=mockbank_b_db.flyway_schema_history --databases mockbank_a_db mockbank_b_db' > "$bak" || { echo '은행 덤프 실패: 볼륨을 지우지 않는다'; exit 1; }
   grep -q '^-- Dump completed' "$bak" || { echo "백업이 끝까지 쓰이지 않았다: $bak"; exit 1; }
   echo "백업 완료: $bak"
 )
@@ -107,7 +104,7 @@ docker compose exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -
 (
   vol=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/mysql"}}{{.Name}}{{end}}{{end}}' $(docker compose ps -q mariadb-bank))
   [ -n "$vol" ] || { echo '은행 DB 볼륨을 찾지 못했다: mariadb-bank가 떠 있는지 본다'; exit 1; }
-  read -rp "지울 볼륨: $vol  지우려면 y: " yes
+  printf '지울 볼륨: %s  지우려면 y: ' "$vol"; read -r yes
   [ "$yes" = y ] || { echo '취소했다'; exit 1; }
   docker compose rm -sf mariadb-bank || { echo '컨테이너를 지우지 못했다'; exit 1; }
   docker volume rm "$vol" || { echo "볼륨을 지우지 못했다: $vol"; exit 1; }
@@ -116,22 +113,13 @@ docker compose exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -
 )
 ```
 
-**은행 3) 되돌리기.** bank-service를 `local,bank-a`와 `local,bank-b`로 한 번씩 켜서 두 은행 모두 로그에 `Successfully applied 1 migration`이 나온 다음에 실행한다. 먼저 1)에서 나온 백업 파일을 컨테이너로 복사한다.
+**은행 3) 되돌리기.** bank-service를 `local,bank-a`와 `local,bank-b`로 한 번씩 켜서 두 은행 모두 로그에 `Successfully applied 1 migration`이 나온 다음에 실행한다. 첫 줄에 1)에서 나온 백업 파일 이름을 넣는다.
 
 ```bash
 bak="$HOME/bank-data-<1)에서 나온 시각>.sql"
 (
   [ -f "$bak" ] || { echo "백업 파일이 없다: $bak"; exit 1; }
-  docker compose cp "$bak" mariadb-bank:/tmp/bank-data.sql || { echo '백업 파일 복사 실패: 반영하지 않는다'; exit 1; }
-  echo '복사 완료'
-)
-```
-
-복사가 끝났으면 DB에 반영한다.
-
-```bash
-(
-  docker compose exec -T mariadb-bank sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot < /tmp/bank-data.sql' || { echo '되돌리기 실패: 오류를 보고 다시 한다'; exit 1; }
+  docker compose exec -T mariadb-bank sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot' < "$bak" || { echo '되돌리기 실패: 오류를 보고 다시 한다'; exit 1; }
   echo '되돌리기 완료'
 )
 ```
