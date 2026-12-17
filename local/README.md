@@ -6,26 +6,9 @@
 
 로컬 DB 비밀번호는 Compose와 각 서비스 `application-local.yaml`의 기본값 `local`로 맞춰 두었다. DB 포트가 `127.0.0.1`에만 열리므로 바꾸지 않아도 된다. 포트나 비밀번호를 바꿀 때만 `Copy-Item .env.example .env`로 개인 `.env`를 만든다. 비밀번호를 바꾸면 서비스 실행 환경(IntelliJ 실행 설정의 환경 변수)에도 같은 `LOCAL_DB_PASSWORD`를 준다. `dev-up.ps1`은 `.env` 값을 서비스에 넘긴다. DB 계정은 볼륨이 비어 있을 때 한 번만 만들어지므로 이미 만든 DB의 비밀번호는 바뀌지 않는다(아래 'DB 계정이 바뀌었을 때').
 
-## 서비스까지 한 번에 띄우기
+## 서비스 포트
 
-이 폴더에서 PowerShell로 실행한다. Compose → 서비스 7개 · gateway 순으로 띄운다.
-
-```powershell
-.\dev-up.ps1          # 전부 띄우기
-.\dev-up.ps1 -Logs    # 서비스마다 로그 창도 연다
-.\dev-down.ps1        # 스크립트로 띄운 서비스 · 로그 창 끄기
-docker compose stop   # Compose까지 끄기
-```
-
-| `dev-up.ps1` 옵션 | 하는 일 |
-|---|---|
-| `-Skip user,contract` | 그 서비스는 안 띄운다. IntelliJ로 디버깅할 서비스를 뺄 때 쓴다 |
-| `-Logs` | 서비스마다 로그 창을 연다. 창을 닫아도 서비스는 계속 돈다 |
-| `-Root <폴더>` | 서비스 저장소 위치. 기본값은 `infrastructure`의 상위 폴더 |
-
-- 이미 앱 포트가 열린 서비스는 건너뛴다. `dev-down.ps1`은 IntelliJ로 띄운 서비스와 Compose는 끄지 않는다.
-- 실행이 막히면 한 번만 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. Git Bash에서는 안 되고 PowerShell에서 실행한다.
-- JDK 21 필요. 로그는 `logs/<이름>.log`.
+실행 방법은 [최상단 README](../README.md#로컬-실행). 막히면 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, JDK 21 필요, 로그는 `logs/<이름>.log`.
 
 | 이름 | 앱 포트 | 디버그 포트 |
 |---|---|---|

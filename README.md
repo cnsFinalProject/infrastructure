@@ -11,6 +11,17 @@
 - [deploy/prod/](deploy/prod/README.md) · 운영 환경의 이미지와 실행 설정
 - [tests/](tests/README.md) · 서비스 간 통합 환경 스모크 테스트 기준
 
+## 로컬 실행
+
+`local/`에서 PowerShell로 실행한다.
+
+```powershell
+.\dev-up.ps1                # Compose + 서비스 전부 띄우기
+.\dev-up.ps1 -Skip user     # user는 빼고 (IntelliJ로 따로 띄울 때)
+.\dev-up.ps1 -Logs          # 서비스마다 로그 창 열기
+.\dev-down.ps1              # 서비스 끄기 (Compose는 유지)
+```
+
 ## 이미지 빌드와 배포
 
 ```mermaid
