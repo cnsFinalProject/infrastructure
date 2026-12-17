@@ -2,10 +2,12 @@
 #   .\dev-up.ps1                   전부 띄운다
 #   .\dev-up.ps1 -Skip contract    contract만 빼고 띄운다. contract는 IntelliJ에서 'contract local'로 실행한다
 #   .\dev-up.ps1 -Root D:\work     서비스 저장소들이 이 저장소(infrastructure)와 같은 폴더에 있지 않을 때
+#   .\dev-up.ps1 -Logs             띄운 서비스마다 로그 창을 하나씩 연다
 # 끄기는 .\dev-down.ps1. 로그는 logs\<이름>.log
 param(
     [string[]]$Skip = @(),
-    [string]$Root = (Split-Path (Split-Path $PSScriptRoot))
+    [string]$Root = (Split-Path (Split-Path $PSScriptRoot)),
+    [switch]$Logs
 )
 
 # 이름 = 앱 포트, 디버그 포트. 앱 포트는 그 서비스 application-local.yaml의 server.port와 같아야 한다
@@ -40,8 +42,8 @@ if (-not $env:LOCAL_DB_PASSWORD -and $pw) { $env:LOCAL_DB_PASSWORD = $pw.Matches
 docker compose -f "$PSScriptRoot\compose.yaml" up -d --wait
 if ($LASTEXITCODE -ne 0) { throw 'Compose를 띄우지 못했다. docker compose ps로 상태를 본다' }
 
-$logs = "$PSScriptRoot\logs"
-New-Item -ItemType Directory -Force $logs | Out-Null
+$logDir = "$PSScriptRoot\logs"
+New-Item -ItemType Directory -Force $logDir | Out-Null
 $started = @()
 
 foreach ($name in $apps.Keys) {
@@ -60,8 +62,13 @@ foreach ($name in $apps.Keys) {
     # 전역 ErrorActionPreference=Stop은 쓰지 않는다. PS 5.1은 docker · gradle이 stderr에 쓰는 진행 메시지도 오류로 바꿔 멈춘다
     $p = Start-Process $java -PassThru -ErrorAction Stop -WindowStyle Hidden -WorkingDirectory $repo `
         -ArgumentList "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:$debug", '-jar', "`"$repo\build\libs\app.jar`"", '--spring.profiles.active=local' `
-        -RedirectStandardOutput "$logs\$name.log" -RedirectStandardError "$logs\$name.err.log"
-    Add-Content "$logs\pids" "$name $($p.Id)"
+        -RedirectStandardOutput "$logDir\$name.log" -RedirectStandardError "$logDir\$name.err.log"
+    Add-Content "$logDir\pids" "$name $($p.Id)"
+    # 로그 창은 파일을 따라 읽기만 한다. 창을 닫아도 서비스는 그대로고, dev-down이 같이 닫는다
+    if ($Logs) {
+        $w = Start-Process powershell -PassThru -ArgumentList '-NoExit', '-Command', "`$host.UI.RawUI.WindowTitle = '$name'; Get-Content '$logDir\$name.log' -Wait -Tail 50"
+        Add-Content "$logDir\pids" "$name-log $($w.Id)"
+    }
     $started += [pscustomobject]@{ Name = $name; Port = $port; Debug = $debug; Process = $p }
 }
 
@@ -78,4 +85,4 @@ foreach ($s in $started) {
     $s | Add-Member State $state
 }
 $started | Format-Table Name, Port, Debug, State -AutoSize
-if ($started | Where-Object State -ne 'UP') { Write-Warning "실패한 것은 $logs\<이름>.log 를 본다" }
+if ($started | Where-Object State -ne 'UP') { Write-Warning "실패한 것은 $logDir\<이름>.log 를 본다" }
