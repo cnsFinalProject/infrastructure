@@ -47,3 +47,6 @@ chroma_db/
 *.tfbackend
 *.tfplan
 crash*.log
+
+# 로컬 통합 실행 로그 (local/dev-up.ps1)
+local/logs/

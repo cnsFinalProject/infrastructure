@@ -1,10 +1,38 @@
 # 로컬 통합 개발
 
-이 폴더에서 `Copy-Item .env.example .env`로 설정 파일을 만들고 LOCAL_DB_PASSWORD에 개인 개발용 값을 입력한다. `docker compose up -d`로 MariaDB(앱 · 모의 오픈뱅킹 · 모의 은행 3대), ai용 PostgreSQL, Valkey와 단일 Kafka 브로커를 실행한다. 종료는 `docker compose down`을 사용한다. 이전 Redis 컨테이너가 포트 6379를 사용 중이면 해당 컨테이너를 멈춘 뒤 Valkey를 실행한다. 기본 프로젝트 이름을 사용하는 경우 `docker stop barobaro-local-redis-1`로 중지할 수 있다.
+이 폴더에서 `docker compose up -d`로 MariaDB(앱 · 모의 오픈뱅킹 · 모의 은행 3대), ai용 PostgreSQL, Valkey와 단일 Kafka 브로커를 실행한다. 종료는 `docker compose down`을 사용한다. 이전 Redis 컨테이너가 포트 6379를 사용 중이면 해당 컨테이너를 멈춘 뒤 Valkey를 실행한다. 기본 프로젝트 이름을 사용하는 경우 `docker stop barobaro-local-redis-1`로 중지할 수 있다.
 
 팀원은 작업하는 서비스만 IntelliJ에서 `local` 프로필로 실행하고, 나머지는 필요한 이미지를 Compose로 실행한다. 로컬 JVM은 MariaDB에 `localhost:3307`로 연결한다. 호스트 포트를 바꾸려면 개인 `.env`에서 `LOCAL_DB_PORT`를 설정한다. Compose 내부에서는 `mariadb:3306`을 사용한다. Valkey는 로컬 JVM에서 `localhost:6379`, Compose 내부에서 `valkey:6379`로 연결한다.
 
-비밀값이 필요한 경우 팀에서 승인한 개발용 값을 개인 `.env` 또는 IDE 환경 변수로 주입한다. 로컬 예시는 [.env.example](.env.example)을 참고한다.
+로컬 DB 비밀번호는 Compose와 각 서비스 `application-local.yaml`의 기본값 `local`로 맞춰 두었다. DB 포트가 `127.0.0.1`에만 열리므로 바꾸지 않아도 된다. 포트나 비밀번호를 바꿀 때만 `Copy-Item .env.example .env`로 개인 `.env`를 만든다. 비밀번호를 바꾸면 서비스 실행 환경(IntelliJ 실행 설정의 환경 변수)에도 같은 `LOCAL_DB_PASSWORD`를 준다. `dev-up.ps1`은 `.env` 값을 서비스에 넘긴다. DB 계정은 볼륨이 비어 있을 때 한 번만 만들어지므로 이미 만든 DB의 비밀번호는 바뀌지 않는다(아래 'DB 계정이 바뀌었을 때').
+
+## 서비스까지 한 번에 띄우기
+
+`dev-up.ps1`은 Compose를 띄워 healthy가 될 때까지 기다린 뒤, 서비스 7개와 gateway를 jar로 빌드해 `local` 프로필로 띄운다. 설정값은 각 서비스 `application-local.yaml`에 있어서 스크립트로 띄우든 IntelliJ로 띄우든 같은 값을 읽는다. 이 폴더에서 PowerShell로 실행한다.
+
+```powershell
+.\dev-up.ps1
+.\dev-up.ps1 -Skip contract
+.\dev-down.ps1
+```
+
+- 스크립트 실행이 막혀 있으면(`스크립트를 실행할 수 없으므로`) 한 번만 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`를 실행한다. 내 PC에서 만든 스크립트와 git으로 받은 스크립트는 실행되고, 인터넷에서 내려받은 스크립트는 서명이 있어야 실행된다.
+- 서비스 저장소는 이 저장소(`infrastructure`)와 같은 폴더에 `<이름>-service` 이름으로 있어야 한다. 다른 곳이면 `-Root <그 폴더>`를 준다. 없는 저장소는 건너뛴다.
+- 디버깅할 서비스는 `-Skip`으로 빼고, 그 저장소를 IntelliJ로 열어 `<이름> local` 실행 설정(`.run/`)으로 디버그 실행한다. 이미 앱 포트를 쓰고 있는 서비스는 스크립트가 건너뛴다.
+- 스크립트로 띄운 서비스도 IntelliJ Remote JVM Debug로 `localhost:<디버그 포트>`에 붙을 수 있다. 코드를 고치면 다시 띄워야 반영된다.
+- 로그는 `logs/<이름>.log`다. `dev-down.ps1`은 `dev-up.ps1`이 띄운 프로세스만 끄고 Compose는 그대로 둔다.
+- JDK 21이 필요하다. `JAVA_HOME`이 21 미만이면 `~/.jdks`(IntelliJ가 받은 JDK)에서 찾는다.
+
+| 이름 | 앱 포트 | 디버그 포트 |
+|---|---|---|
+| user | 8089 | 5005 |
+| contract | 8082 | 5006 |
+| trade | 8083 | 5007 |
+| notification | 8084 | 5008 |
+| admin | 8085 | 5009 |
+| document | 8086 | 5010 |
+| open-banking | 8088 | 5011 |
+| gateway | 8080 | 5012 |
 
 ## DB 스키마 (DDL v1.4.2)
 
@@ -17,7 +45,7 @@ MariaDB는 설계와 같게 3대로 띄우고, ai 서비스는 PostgreSQL을 따
 | 모의 은행 | `mariadb-bank` | `localhost:3326` | `mockbank_a_db` `mockbank_b_db` | `bank_adm` |
 | ai (PostgreSQL 17) | `postgres-ai` | `localhost:5433` | `ai_db` (`public` 스키마) | `ai_adm` |
 
-계정 이름 끝이 역할을 나타낸다. 비밀번호는 모두 개인 `.env`의 `LOCAL_DB_PASSWORD`다. 로컬에서만 쓰고 포트도 `127.0.0.1`에만 열리므로 값 하나로 맞췄다. dev · prod 계정과 비밀번호는 배포 Secret에서 따로 관리한다.
+계정 이름 끝이 역할을 나타낸다. 비밀번호는 모두 `LOCAL_DB_PASSWORD`(기본값 `local`)다. 로컬에서만 쓰고 포트도 `127.0.0.1`에만 열리므로 값 하나로 맞췄다. dev · prod 계정과 비밀번호는 배포 Secret에서 따로 관리한다.
 
 | 끝 | 역할 | 계정 | 할 수 있는 것 |
 |---|---|---|---|
