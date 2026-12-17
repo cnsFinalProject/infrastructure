@@ -26,7 +26,7 @@ services:
     environment:
       MARIADB_ROOT_PASSWORD: ${LOCAL_DB_PASSWORD:-local}
       APP_DB_PASSWORD: ${LOCAL_DB_PASSWORD:-local}
-      DB_ACCOUNTS: "openbank_app:openbank_db recon_ro:openbank_db:ro openbank_mig:openbank_db:mig"
+      DB_ACCOUNTS: "openbank_app:openbank_db openbank_mig:openbank_db:mig"
       DB_ADMIN: openbank_adm
     command: ["--default-time-zone=+00:00", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     ports:
@@ -46,15 +46,14 @@ services:
     environment:
       MARIADB_ROOT_PASSWORD: ${LOCAL_DB_PASSWORD:-local}
       APP_DB_PASSWORD: ${LOCAL_DB_PASSWORD:-local}
-      DB_ACCOUNTS: "bank_a_app:mockbank_a_db bank_b_app:mockbank_b_db recon_ro:mockbank_a_db:ro recon_ro:mockbank_b_db:ro bank_a_mig:mockbank_a_db:mig bank_b_mig:mockbank_b_db:mig"
+      DB_ACCOUNTS: "bank_a_app:mockbank_a_db bank_b_app:mockbank_b_db bank_a_mig:mockbank_a_db:mig bank_b_mig:mockbank_b_db:mig"
       DB_ADMIN: bank_adm
     command: ["--default-time-zone=+00:00", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
     ports:
       - "127.0.0.1:${LOCAL_BANK_DB_PORT:-3326}:3306"
     volumes:
       - bank-data:/var/lib/mysql
-      - ./db/ddl/08_mockbank_a_db.sql:/docker-entrypoint-initdb.d/08_mockbank_a_db.sql:ro
-      - ./db/ddl/09_mockbank_b_db.sql:/docker-entrypoint-initdb.d/09_mockbank_b_db.sql:ro
+      - ./db/init/00_bank_schemas.sql:/docker-entrypoint-initdb.d/00_bank_schemas.sql:ro
       - ./db/init/90_mariadb_users.sh:/docker-entrypoint-initdb.d/90_mariadb_users.sh:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]

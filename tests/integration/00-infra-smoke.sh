@@ -4,6 +4,7 @@ set -euo pipefail
 COMPOSE_CMD=(docker compose --env-file local/.env -f local/compose.yaml)
 
 # 서비스 Flyway가 쓸 빈 스키마와 계정을 확인한다: 스키마는 있고 표는 없다, _mig는 표를 만들 수 있다, _app은 접속되고 표는 못 만든다
+# 인자는 계정 앞부분(user → user_db). 스키마 이름이 다르면 계정=스키마로 준다(bank_a=mockbank_a_db)
 check_flyway_db() {
   local svc=$1; shift
   local cid
@@ -17,7 +18,9 @@ check_flyway_db() {
     sleep 2
   done
   for s in "$@"; do
-    local db="${s}_db"
+    local db="${s#*=}"
+    s="${s%%=*}"
+    [ "$db" = "$s" ] && db="${s}_db"
     local found
     found="$("${COMPOSE_CMD[@]}" exec -T "$svc" sh -c "MYSQL_PWD=\"\$MARIADB_ROOT_PASSWORD\" mariadb -uroot -N -e \"SELECT (SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$db'), (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$db')\"" | tr -d '\r')"
     if [ "$found" != "1	0" ]; then
@@ -43,13 +46,27 @@ check_flyway_db() {
   echo "$svc OK ($*)"
 }
 
-echo "==> [1/4] 앱 MariaDB: 빈 스키마 · _mig 표 만들기 · _app 표 만들기 거부"
+echo "==> [1/5] 앱 MariaDB: 빈 스키마 · _mig 표 만들기 · _app 표 만들기 거부"
 check_flyway_db mariadb user contract document trade notification admin
 
-echo "==> [2/4] 모의 오픈뱅킹 MariaDB: 같은 확인"
+echo "==> [2/5] 모의 오픈뱅킹 MariaDB: 같은 확인"
 check_flyway_db mariadb-openbank openbank
 
-echo "==> [3/4] Valkey 준비 및 SET/GET 확인"
+echo "==> [3/5] 모의 은행 MariaDB: 같은 확인 (은행 둘)"
+check_flyway_db mariadb-bank bank_a=mockbank_a_db bank_b=mockbank_b_db
+# 은행 앱 계정은 계좌 · 처리 기록 표에 UPDATE만 있다. 초기화 때 잠깐 준 CREATE가 남아 있으면 Flyway보다 먼저 그 이름으로 표를 만들 수 있다
+for s in bank_a=mockbank_a_db bank_b=mockbank_b_db; do
+  for t in tb_bacnt_m tb_dlng_t; do
+    out="$("${COMPOSE_CMD[@]}" exec -T mariadb-bank sh -c "MYSQL_PWD=\"\$APP_DB_PASSWORD\" mariadb -u${s%%=*}_app -e 'CREATE TABLE ${s#*=}.$t (id INT);'" 2>&1 || true)"
+    if ! printf '%s' "$out" | grep -q 'ERROR 1142'; then
+      echo "ERROR: ${s%%=*}_app이 ${s#*=}.$t 를 만들 수 있다(CREATE가 남음): $out" >&2
+      exit 1
+    fi
+  done
+done
+echo "mariadb-bank 은행 앱 계정 표 만들기 거부 OK"
+
+echo "==> [4/5] Valkey 준비 및 SET/GET 확인"
 for i in $(seq 1 20); do
   if [ "$("${COMPOSE_CMD[@]}" exec -T valkey valkey-cli PING 2>/dev/null | tr -d '\r')" = "PONG" ]; then
     "${COMPOSE_CMD[@]}" exec -T valkey valkey-cli SET ci:smoke ok EX 30 >/dev/null
@@ -66,7 +83,7 @@ for i in $(seq 1 20); do
   sleep 2
 done
 
-echo "==> [4/4] Kafka 브로커 메타데이터 응답 확인"
+echo "==> [5/5] Kafka 브로커 메타데이터 응답 확인"
 for i in $(seq 1 30); do
   if "${COMPOSE_CMD[@]}" exec -T broker /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1; then
     echo "Kafka OK"
