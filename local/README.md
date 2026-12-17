@@ -8,30 +8,24 @@
 
 ## 서비스까지 한 번에 띄우기
 
-`dev-up.ps1`은 Compose를 띄워 healthy가 될 때까지 기다린 뒤, 서비스 7개와 gateway를 jar로 빌드해 `local` 프로필로 띄운다. 설정값은 각 서비스 `application-local.yaml`에 있어서 스크립트로 띄우든 IntelliJ로 띄우든 같은 값을 읽는다. 이 폴더에서 PowerShell로 실행한다.
+이 폴더에서 PowerShell로 실행한다. Compose → 서비스 7개 · gateway 순으로 띄운다.
 
 ```powershell
-.\dev-up.ps1
-.\dev-down.ps1
+.\dev-up.ps1          # 전부 띄우기
+.\dev-up.ps1 -Logs    # 서비스마다 로그 창도 연다
+.\dev-down.ps1        # 스크립트로 띄운 서비스 · 로그 창 끄기
+docker compose stop   # Compose까지 끄기
 ```
 
-`dev-up.ps1` 옵션. 같이 쓸 수 있다(`.\dev-up.ps1 -Skip user -Logs`).
+| `dev-up.ps1` 옵션 | 하는 일 |
+|---|---|
+| `-Skip user,contract` | 그 서비스는 안 띄운다. IntelliJ로 디버깅할 서비스를 뺄 때 쓴다 |
+| `-Logs` | 서비스마다 로그 창을 연다. 창을 닫아도 서비스는 계속 돈다 |
+| `-Root <폴더>` | 서비스 저장소 위치. 기본값은 `infrastructure`의 상위 폴더 |
 
-| 옵션 | 하는 일 | 예 |
-|---|---|---|
-| 없음 | Compose와 서비스 7개 · gateway를 모두 띄운다. 이미 앱 포트를 쓰고 있는 서비스는 건너뛴다 | `.\dev-up.ps1` |
-| `-Skip <이름>` | 그 서비스는 띄우지 않는다. 여러 개는 쉼표로 쓴다. 아래 표에 없는 이름이면 멈춘다 | `.\dev-up.ps1 -Skip user,contract` |
-| `-Root <폴더>` | 서비스 저장소들이 있는 폴더. 기본값은 이 저장소(`infrastructure`)의 상위 폴더 | `.\dev-up.ps1 -Root D:\work` |
-| `-Logs` | 띄운 서비스마다 로그 창(`logs/<이름>.log`를 따라 읽는 PowerShell 창)을 하나씩 연다. 창을 닫아도 서비스는 꺼지지 않는다 | `.\dev-up.ps1 -Logs` |
-
-`dev-down.ps1`은 옵션이 없다. `dev-up.ps1`이 띄운 서비스와 로그 창만 닫고, IntelliJ로 띄운 서비스와 Compose는 그대로 둔다. Compose까지 끄려면 이어서 `docker compose stop`(컨테이너 멈춤) 또는 `docker compose down`(컨테이너 삭제, 볼륨은 남음)을 실행한다.
-
-- 스크립트 실행이 막혀 있으면(`스크립트를 실행할 수 없으므로`) 한 번만 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`를 실행한다. 내 PC에서 만든 스크립트와 git으로 받은 스크립트는 실행되고, 인터넷에서 내려받은 스크립트는 서명이 있어야 실행된다. Git Bash에서는 `.ps1`을 바로 실행할 수 없다. `powershell.exe -ExecutionPolicy Bypass -File ./dev-up.ps1`로 실행한다.
-- 서비스 저장소는 `-Root` 폴더 아래 `<이름>-service` 이름으로 있어야 한다. 없는 저장소는 건너뛴다.
-- 디버깅할 서비스는 `-Skip`으로 빼고, 그 저장소를 IntelliJ로 열어 `<이름> local` 실행 설정(`.run/`)으로 디버그 실행한다.
-- 스크립트로 띄운 서비스도 IntelliJ Remote JVM Debug로 `localhost:<디버그 포트>`에 붙을 수 있다. 코드를 고치면 다시 띄워야 반영된다.
-- 로그는 `logs/<이름>.log`다. `-Logs` 없이 띄웠으면 `Get-Content logs\<이름>.log -Wait -Tail 50`으로 따라 읽는다.
-- JDK 21이 필요하다. `JAVA_HOME`이 21 미만이면 `~/.jdks`(IntelliJ가 받은 JDK)에서 찾는다.
+- 이미 앱 포트가 열린 서비스는 건너뛴다. `dev-down.ps1`은 IntelliJ로 띄운 서비스와 Compose는 끄지 않는다.
+- 실행이 막히면 한 번만 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. Git Bash에서는 안 되고 PowerShell에서 실행한다.
+- JDK 21 필요. 로그는 `logs/<이름>.log`.
 
 | 이름 | 앱 포트 | 디버그 포트 |
 |---|---|---|
