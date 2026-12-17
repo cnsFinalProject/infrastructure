@@ -91,55 +91,49 @@ docker compose exec -T mariadb sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -
 
 **은행 1) 백업.** bank-service(은행 A · B)를 먼저 끈다. 백업마다 새 파일 이름을 쓰고, 덤프 · 복사가 실패하거나 덤프가 끝까지 쓰이지 않았으면 오류를 내고 멈춘다. 오류가 나면 2)로 가지 않는다.
 
-```powershell
-& {
-  $bankBackup = "$HOME\bank-data-$(Get-Date -Format yyyyMMdd-HHmmss).sql"
-  docker compose exec -T mariadb-bank sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb-dump -uroot --no-create-info --no-create-db --skip-triggers --complete-insert --ignore-table=mockbank_a_db.flyway_schema_history --ignore-table=mockbank_b_db.flyway_schema_history --databases mockbank_a_db mockbank_b_db > /tmp/bank-data.sql'
-  if ($LASTEXITCODE -ne 0) { throw '은행 덤프 실패: 볼륨을 지우지 않는다' }
-  docker compose cp mariadb-bank:/tmp/bank-data.sql $bankBackup
-  if ($LASTEXITCODE -ne 0) { throw '백업 파일 복사 실패: 볼륨을 지우지 않는다' }
-  if (-not (Select-String -Path $bankBackup -Pattern '^-- Dump completed' -Quiet)) { throw "백업이 끝까지 쓰이지 않았다: $bankBackup" }
-  "백업 완료: $bankBackup"
-}
+```bash
+(
+  bak="$HOME/bank-data-$(date +%Y%m%d-%H%M%S).sql"
+  docker compose exec -T mariadb-bank sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb-dump -uroot --no-create-info --no-create-db --skip-triggers --complete-insert --ignore-table=mockbank_a_db.flyway_schema_history --ignore-table=mockbank_b_db.flyway_schema_history --databases mockbank_a_db mockbank_b_db > /tmp/bank-data.sql' || { echo '은행 덤프 실패: 볼륨을 지우지 않는다'; exit 1; }
+  docker compose cp mariadb-bank:/tmp/bank-data.sql "$bak" || { echo '백업 파일 복사 실패: 볼륨을 지우지 않는다'; exit 1; }
+  grep -q '^-- Dump completed' "$bak" || { echo "백업이 끝까지 쓰이지 않았다: $bak"; exit 1; }
+  echo "백업 완료: $bak"
+)
 ```
 
 **은행 2) 다시 만들기.** 지금 은행 컨테이너가 쓰는 데이터 볼륨 이름을 찾아 보여 주고, `y`를 입력해야 지운다. Compose 프로젝트 이름을 바꿨어도 실제 쓰는 볼륨을 찾는다.
 
-```powershell
-& {
-  $bankVolume = ((docker inspect $(docker compose ps -q mariadb-bank) | ConvertFrom-Json).Mounts | Where-Object Destination -eq '/var/lib/mysql').Name
-  if (-not $bankVolume) { throw '은행 DB 볼륨을 찾지 못했다: mariadb-bank가 떠 있는지 본다' }
-  if ((Read-Host "지울 볼륨: $bankVolume  지우려면 y") -ne 'y') { throw '취소했다' }
-  docker compose rm -sf mariadb-bank
-  if ($LASTEXITCODE -ne 0) { throw '컨테이너를 지우지 못했다' }
-  docker volume rm $bankVolume
-  if ($LASTEXITCODE -ne 0) { throw "볼륨을 지우지 못했다: $bankVolume" }
-  docker compose up -d --wait mariadb-bank
-  if ($LASTEXITCODE -ne 0) { throw '은행 DB를 다시 띄우지 못했다' }
-  "다시 만들었다: $bankVolume"
-}
+```bash
+(
+  vol=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/mysql"}}{{.Name}}{{end}}{{end}}' $(docker compose ps -q mariadb-bank))
+  [ -n "$vol" ] || { echo '은행 DB 볼륨을 찾지 못했다: mariadb-bank가 떠 있는지 본다'; exit 1; }
+  read -rp "지울 볼륨: $vol  지우려면 y: " yes
+  [ "$yes" = y ] || { echo '취소했다'; exit 1; }
+  docker compose rm -sf mariadb-bank || { echo '컨테이너를 지우지 못했다'; exit 1; }
+  docker volume rm "$vol" || { echo "볼륨을 지우지 못했다: $vol"; exit 1; }
+  docker compose up -d --wait mariadb-bank || { echo '은행 DB를 다시 띄우지 못했다'; exit 1; }
+  echo "다시 만들었다: $vol"
+)
 ```
 
 **은행 3) 되돌리기.** bank-service를 `local,bank-a`와 `local,bank-b`로 한 번씩 켜서 두 은행 모두 로그에 `Successfully applied 1 migration`이 나온 다음에 실행한다. 먼저 1)에서 나온 백업 파일을 컨테이너로 복사한다.
 
-```powershell
-$bankBackup = "$HOME\bank-data-<1)에서 나온 시각>.sql"
-& {
-  if (-not (Test-Path $bankBackup)) { throw "백업 파일이 없다: $bankBackup" }
-  docker compose cp $bankBackup mariadb-bank:/tmp/bank-data.sql
-  if ($LASTEXITCODE -ne 0) { throw '백업 파일 복사 실패: 반영하지 않는다' }
-  '복사 완료'
-}
+```bash
+bak="$HOME/bank-data-<1)에서 나온 시각>.sql"
+(
+  [ -f "$bak" ] || { echo "백업 파일이 없다: $bak"; exit 1; }
+  docker compose cp "$bak" mariadb-bank:/tmp/bank-data.sql || { echo '백업 파일 복사 실패: 반영하지 않는다'; exit 1; }
+  echo '복사 완료'
+)
 ```
 
 복사가 끝났으면 DB에 반영한다.
 
-```powershell
-& {
-  docker compose exec -T mariadb-bank sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot < /tmp/bank-data.sql'
-  if ($LASTEXITCODE -ne 0) { throw '되돌리기 실패: 오류를 보고 다시 한다' }
-  '되돌리기 완료'
-}
+```bash
+(
+  docker compose exec -T mariadb-bank sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -uroot < /tmp/bank-data.sql' || { echo '되돌리기 실패: 오류를 보고 다시 한다'; exit 1; }
+  echo '되돌리기 완료'
+)
 ```
 
 **지우기 전에 먼저 시험해 보고 싶을 때.** 지금 DB는 멈추기만 하고 지우지 않는다. 이름이 다른 Compose 프로젝트로 빈 DB를 띄워 서비스가 뜨는지 본다. 포트가 같으므로 원래 DB를 먼저 멈춘다.
