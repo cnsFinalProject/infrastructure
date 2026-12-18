@@ -348,7 +348,8 @@ COMMENT ON COLUMN tb_rfsl_msg_embd_d.embd_vctr IS '임베딩 벡터 (1536차원,
 COMMENT ON COLUMN tb_rfsl_msg_embd_d.crt_dt IS '만든 시각';
 
 -- LangGraph 대화 상태 (langgraph-checkpoint-postgres 3.3.0이 정한 표, 데이터 표준 예외). 구조는 라이브러리 MIGRATIONS 0~9를 모두 적용한 모양과 같다.
--- 라이브러리의 setup()은 checkpoint_migrations에 없는 번호만 실행하므로 0~9를 미리 넣어 둔다(앱 계정은 DDL을 못 한다). 라이브러리를 올려 번호가 늘면 그 부분만 새로 더한다.
+-- 앱 계정(ai_app)은 스키마에 표를 만들 권한이 없어 라이브러리의 setup()이 실패한다 → 앱은 setup()을 부르지 않는다(저장 · 읽기는 ai_app으로 된다).
+-- checkpoint_migrations에 0~9를 미리 넣어 관리자 계정으로 setup()을 불러도 다시 만들지 않게 한다. 라이브러리를 올려 번호가 늘면 그 부분만 새로 더한다.
 CREATE TABLE checkpoint_migrations (
   v INTEGER PRIMARY KEY
 );
