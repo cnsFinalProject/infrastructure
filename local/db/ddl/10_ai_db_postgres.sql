@@ -327,21 +327,21 @@ COMMENT ON COLUMN tb_prcs_evt_l.prcs_dt IS '처리 시각';
 CREATE TABLE tb_rfsl_msg_embd_d (
   sn BIGINT GENERATED ALWAYS AS IDENTITY,
   chg_dmnd_sn BIGINT NOT NULL,
-  crdtr_sn BIGINT NOT NULL,
-  dbtr_sn BIGINT NOT NULL,
+  crdtr_mbr_sn BIGINT NOT NULL,
+  dbtr_mbr_sn BIGINT NOT NULL,
   rfsl_msg_cn VARCHAR(100) NOT NULL,
   mdl_nm VARCHAR(100) NOT NULL,
   embd_vctr vector(1536) NOT NULL,
   crt_dt TIMESTAMPTZ(3) NOT NULL DEFAULT now(),
   CONSTRAINT pk_rfsl_msg_embd PRIMARY KEY (sn),
   CONSTRAINT uk_rfsl_msg_embd_chg_dmnd_sn UNIQUE (chg_dmnd_sn),
-  CONSTRAINT ck_rfsl_msg_embd_pty CHECK (crdtr_sn <> dbtr_sn)
+  CONSTRAINT ck_rfsl_msg_embd_pty CHECK (crdtr_mbr_sn <> dbtr_mbr_sn)
 );
-CREATE INDEX ix_rfsl_msg_embd_crdtr_sn_dbtr_sn ON tb_rfsl_msg_embd_d (crdtr_sn, dbtr_sn);
+CREATE INDEX ix_rfsl_msg_embd_crdtr_mbr_sn_dbtr_mbr_sn ON tb_rfsl_msg_embd_d (crdtr_mbr_sn, dbtr_mbr_sn);
 COMMENT ON TABLE tb_rfsl_msg_embd_d IS '변경 요청 거절 메시지의 임베딩. 거절 한 건에 한 줄, 넣기만 한다. 찾을 때는 같은 빌린 사람 · 빌려준 사람 줄만 걸러 거리를 잰다(한 쌍의 줄이 적어 벡터 인덱스는 두지 않음). 탈퇴 때 지울지는 AI 담당 확인 중';
 COMMENT ON COLUMN tb_rfsl_msg_embd_d.chg_dmnd_sn IS '[ref:contract_db.tb_chg_dmnd_t.sn] 거절된 변경 요청. 같은 거절을 두 번 넣지 않는다';
-COMMENT ON COLUMN tb_rfsl_msg_embd_d.crdtr_sn IS '[ref:user_db.tb_mbr_m.sn] 빌려준 사람 (거절한 사람일 수도, 요청한 사람일 수도 있다)';
-COMMENT ON COLUMN tb_rfsl_msg_embd_d.dbtr_sn IS '[ref:user_db.tb_mbr_m.sn] 빌린 사람. 검색은 이 사람과 빌려준 사람이 같은 줄에서만';
+COMMENT ON COLUMN tb_rfsl_msg_embd_d.crdtr_mbr_sn IS '[ref:user_db.tb_mbr_m.sn] 빌려준 사람 (거절한 사람일 수도, 요청한 사람일 수도 있다)';
+COMMENT ON COLUMN tb_rfsl_msg_embd_d.dbtr_mbr_sn IS '[ref:user_db.tb_mbr_m.sn] 빌린 사람. 검색은 이 사람과 빌려준 사람이 같은 줄에서만';
 COMMENT ON COLUMN tb_rfsl_msg_embd_d.rfsl_msg_cn IS '거절할 때 덧붙인 말 사본 (contract tb_chg_dmnd_t.rfsl_msg_cn, 100자)';
 COMMENT ON COLUMN tb_rfsl_msg_embd_d.mdl_nm IS '임베딩 모델 (text-embedding-3-small). 모델을 바꾸면 다시 만들 줄을 이것으로 고른다';
 COMMENT ON COLUMN tb_rfsl_msg_embd_d.embd_vctr IS '임베딩 벡터 (1536차원, pgvector)';
