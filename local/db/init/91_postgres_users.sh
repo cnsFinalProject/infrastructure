@@ -20,8 +20,10 @@ BEGIN
            WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') LOOP
     EXECUTE format('ALTER TABLE public.%I OWNER TO ai_adm', r.relname);
   END LOOP;
+  -- 확장(pgvector)이 만든 함수는 확장 것이라 주인을 바꾸지 않는다
   FOR r IN SELECT p.oid::regprocedure AS fn FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-           WHERE n.nspname = 'public' LOOP
+           WHERE n.nspname = 'public'
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e') LOOP
     EXECUTE format('ALTER FUNCTION %s OWNER TO ai_adm', r.fn);
   END LOOP;
 END $$;

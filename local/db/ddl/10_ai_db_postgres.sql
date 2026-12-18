@@ -1,11 +1,17 @@
--- 바로바로 ai_db (ai 서비스, PostgreSQL) · v1.3안 (2026-12-11)
+-- 바로바로 ai_db (ai 서비스, PostgreSQL + pgvector) · v1.3안 (2026-12-11) · 12-18 거절 메시지 임베딩 · LangGraph 표 추가
 -- DB 담당의 원본 스키마에서 복사한다. 구조를 바꿀 때는 DB 담당에게 요청한다(직접 고치지 않는다).
 -- 이름은 팀 데이터 표준을 따른다: 테이블 tb_<약어>_<m 기본 · d 상세 · t 거래 · l 이력>, 열은 분류어로 끝나는 표준 약어.
 -- 왜 PostgreSQL: 팀 요청(12-11). 다른 서비스 DB는 MariaDB 그대로. 서비스마다 DB가 따로라 섞여도 FK가 끊기지 않는다.
 -- 범위: 기능명세 v0.18 F-AI-01~08(상환 일정 도우미) · API 명세서 API-AI-01~11 · 이벤트 EVT-01 · 07 · 10 · 13.
+-- 옛 vector_ai.sql(MariaDB VECTOR, RAG 지식 · 조각 · 요청 기록)은 버린다.
+-- 12-18 AI 담당 답: 1차에 벡터 검색을 쓴다. 변경 요청 거절 메시지만 임베딩(OpenAI text-embedding-3-small, 1536차원)하고 같은 빌린 사람 · 빌려준 사람 사이에서만 찾는다 → pgvector 확장 + tb_rfsl_msg_embd_d.
+--   도우미 대화 상태는 LangGraph(langgraph-checkpoint-postgres 3.3.0)가 정한 표 4개에 둔다. 라이브러리 표라 이름 · 구조를 바꾸지 않는다(데이터 표준 예외, ShedLock과 같은 방식).
+--   PostgreSQL은 pgvector가 든 이미지(pgvector/pgvector:pg17)를 쓴다. 확장을 만드는 것은 초기화 때의 관리자 계정이 한다.
 -- 규칙(다른 DB와 같음): 돈은 원 단위 BIGINT, 시각은 TIMESTAMPTZ(UTC 저장), 상환일은 한국 날짜 DATE, 다른 DB의 ID는 FK 없이 COMMENT에 [ref:].
 -- 개인정보: 거래내역(INT-TR-03)과 최근 3달 들어온 돈은 저장하지 않는다. 계좌번호 · 실명은 두지 않는다(이름은 그때그때 contract에 묻는다).
 -- mdfcn_dt(수정일시)는 트리거가 바꾼다(MariaDB의 ON UPDATE 대신).
+
+CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE FUNCTION fn_set_mdfcn_dt() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -238,7 +244,7 @@ CREATE TABLE tb_asst_drft_artcl_d (
   CONSTRAINT ck_asst_drft_artcl_chg_rsn_cn CHECK (chc_yn OR chg_rsn_cn IS NOT NULL),
   CONSTRAINT ck_asst_drft_artcl_rspns_cd CHECK (rspns_cd IS NULL OR rspns_cd IN ('REJECTED', 'EXPIRED')),
   CONSTRAINT ck_asst_drft_artcl_rspns CHECK ((rspns_cd IS NULL) = (rspns_dt IS NULL)),
-  CONSTRAINT ck_asst_drft_artcl_rsn_cn CHECK (rspns_rsn_cn IS NULL OR rspns_cd = 'REJECTED')
+  CONSTRAINT ck_asst_drft_artcl_rsn_cn CHECK (rspns_rsn_cn IS NULL OR rspns_cd IS NOT DISTINCT FROM 'REJECTED')
 );
 COMMENT ON TABLE tb_asst_drft_artcl_d IS '요청안 속 약속 하나의 바뀌기 전 · 후 일정. 빌려준 사람이 여럿이면 여러 줄 (F-AI-06)';
 COMMENT ON COLUMN tb_asst_drft_artcl_d.drft_sn IS '요청안';
@@ -316,6 +322,75 @@ CREATE TABLE tb_prcs_evt_l (
 COMMENT ON TABLE tb_prcs_evt_l IS '같은 이벤트를 두 번 처리하지 않기 위한 기록. 처리와 같은 트랜잭션에 넣는다';
 COMMENT ON COLUMN tb_prcs_evt_l.evt_id IS '처리한 이벤트 ID';
 COMMENT ON COLUMN tb_prcs_evt_l.prcs_dt IS '처리 시각';
+
+-- 거절 메시지 비슷한 것 찾기 (12-18 AI 담당 답, F-AI-06 · 08). 거절 이력은 INT-CTR-03 rejections[]로 받는다
+CREATE TABLE tb_rfsl_msg_embd_d (
+  sn BIGINT GENERATED ALWAYS AS IDENTITY,
+  chg_dmnd_sn BIGINT NOT NULL,
+  crdtr_sn BIGINT NOT NULL,
+  dbtr_sn BIGINT NOT NULL,
+  rfsl_msg_cn VARCHAR(100) NOT NULL,
+  mdl_nm VARCHAR(100) NOT NULL,
+  embd_vctr vector(1536) NOT NULL,
+  crt_dt TIMESTAMPTZ(3) NOT NULL DEFAULT now(),
+  CONSTRAINT pk_rfsl_msg_embd PRIMARY KEY (sn),
+  CONSTRAINT uk_rfsl_msg_embd_chg_dmnd_sn UNIQUE (chg_dmnd_sn),
+  CONSTRAINT ck_rfsl_msg_embd_pty CHECK (crdtr_sn <> dbtr_sn)
+);
+CREATE INDEX ix_rfsl_msg_embd_crdtr_sn_dbtr_sn ON tb_rfsl_msg_embd_d (crdtr_sn, dbtr_sn);
+COMMENT ON TABLE tb_rfsl_msg_embd_d IS '변경 요청 거절 메시지의 임베딩. 거절 한 건에 한 줄, 넣기만 한다. 찾을 때는 같은 빌린 사람 · 빌려준 사람 줄만 걸러 거리를 잰다(한 쌍의 줄이 적어 벡터 인덱스는 두지 않음). 탈퇴 때 지울지는 AI 담당 확인 중';
+COMMENT ON COLUMN tb_rfsl_msg_embd_d.chg_dmnd_sn IS '[ref:contract_db.tb_chg_dmnd_t.sn] 거절된 변경 요청. 같은 거절을 두 번 넣지 않는다';
+COMMENT ON COLUMN tb_rfsl_msg_embd_d.crdtr_sn IS '[ref:user_db.tb_mbr_m.sn] 빌려준 사람 (거절한 사람일 수도, 요청한 사람일 수도 있다)';
+COMMENT ON COLUMN tb_rfsl_msg_embd_d.dbtr_sn IS '[ref:user_db.tb_mbr_m.sn] 빌린 사람. 검색은 이 사람과 빌려준 사람이 같은 줄에서만';
+COMMENT ON COLUMN tb_rfsl_msg_embd_d.rfsl_msg_cn IS '거절할 때 덧붙인 말 사본 (contract tb_chg_dmnd_t.rfsl_msg_cn, 100자)';
+COMMENT ON COLUMN tb_rfsl_msg_embd_d.mdl_nm IS '임베딩 모델 (text-embedding-3-small). 모델을 바꾸면 다시 만들 줄을 이것으로 고른다';
+COMMENT ON COLUMN tb_rfsl_msg_embd_d.embd_vctr IS '임베딩 벡터 (1536차원, pgvector)';
+COMMENT ON COLUMN tb_rfsl_msg_embd_d.crt_dt IS '만든 시각';
+
+-- LangGraph 대화 상태 (langgraph-checkpoint-postgres 3.3.0이 정한 표, 데이터 표준 예외). 구조는 라이브러리 MIGRATIONS 0~9를 모두 적용한 모양과 같다.
+-- 라이브러리의 setup()은 checkpoint_migrations에 없는 번호만 실행하므로 0~9를 미리 넣어 둔다(앱 계정은 DDL을 못 한다). 라이브러리를 올려 번호가 늘면 그 부분만 새로 더한다.
+CREATE TABLE checkpoint_migrations (
+  v INTEGER PRIMARY KEY
+);
+CREATE TABLE checkpoints (
+  thread_id TEXT NOT NULL,
+  checkpoint_ns TEXT NOT NULL DEFAULT '',
+  checkpoint_id TEXT NOT NULL,
+  parent_checkpoint_id TEXT,
+  type TEXT,
+  checkpoint JSONB NOT NULL,
+  metadata JSONB NOT NULL DEFAULT '{}',
+  PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id)
+);
+CREATE TABLE checkpoint_blobs (
+  thread_id TEXT NOT NULL,
+  checkpoint_ns TEXT NOT NULL DEFAULT '',
+  channel TEXT NOT NULL,
+  version TEXT NOT NULL,
+  type TEXT NOT NULL,
+  blob BYTEA,
+  PRIMARY KEY (thread_id, checkpoint_ns, channel, version)
+);
+CREATE TABLE checkpoint_writes (
+  thread_id TEXT NOT NULL,
+  checkpoint_ns TEXT NOT NULL DEFAULT '',
+  checkpoint_id TEXT NOT NULL,
+  task_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  channel TEXT NOT NULL,
+  type TEXT,
+  blob BYTEA NOT NULL,
+  task_path TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (thread_id, checkpoint_ns, checkpoint_id, task_id, idx)
+);
+CREATE INDEX IF NOT EXISTS checkpoints_thread_id_idx ON checkpoints (thread_id);
+CREATE INDEX IF NOT EXISTS checkpoint_blobs_thread_id_idx ON checkpoint_blobs (thread_id);
+CREATE INDEX IF NOT EXISTS checkpoint_writes_thread_id_idx ON checkpoint_writes (thread_id);
+INSERT INTO checkpoint_migrations (v) SELECT generate_series(0, 9);
+COMMENT ON TABLE checkpoint_migrations IS 'LangGraph 라이브러리가 적용한 표 변경 번호 (라이브러리 표)';
+COMMENT ON TABLE checkpoints IS 'LangGraph 대화 단계별 상태 (라이브러리 표). thread_id는 도우미 실행 하나';
+COMMENT ON TABLE checkpoint_blobs IS 'LangGraph 상태 값 묶음 (라이브러리 표)';
+COMMENT ON TABLE checkpoint_writes IS 'LangGraph 단계 중간 기록 (라이브러리 표)';
 
 CREATE TRIGGER tg_asst_stng_mdfcn_dt BEFORE UPDATE ON tb_asst_stng_m FOR EACH ROW EXECUTE FUNCTION fn_set_mdfcn_dt();
 CREATE TRIGGER tg_asst_excn_mdfcn_dt BEFORE UPDATE ON tb_asst_excn_t FOR EACH ROW EXECUTE FUNCTION fn_set_mdfcn_dt();
