@@ -62,9 +62,32 @@ to_spring_uri() {
     esac
 }
 
+run_openssl() {
+    err_file=$(mktemp)
+    if ! "$@" >/dev/null 2>"$err_file"; then
+        echo "오류: openssl 실행에 실패했다." >&2
+        cat "$err_file" >&2
+        rm -f "$err_file"
+        return 1
+    fi
+    rm -f "$err_file"
+}
+
 verify_key_pair() {
-    derived=$(openssl pkey -in "$priv_file" -pubout 2>/dev/null | tr -d '\r') || return 1
-    existing=$(openssl pkey -pubin -in "$pub_file" -pubout 2>/dev/null | tr -d '\r') || return 1
+    err_file=$(mktemp)
+    if ! derived=$(openssl pkey -in "$priv_file" -pubout 2>"$err_file" | tr -d '\r'); then
+        echo "오류: 기존 개인키 PEM을 읽지 못했다 ($priv_file)." >&2
+        cat "$err_file" >&2
+        rm -f "$err_file"
+        return 1
+    fi
+    if ! existing=$(openssl pkey -pubin -in "$pub_file" -pubout 2>"$err_file" | tr -d '\r'); then
+        echo "오류: 기존 공개키 PEM을 읽지 못했다 ($pub_file)." >&2
+        cat "$err_file" >&2
+        rm -f "$err_file"
+        return 1
+    fi
+    rm -f "$err_file"
     [ -n "$derived" ] && [ "$derived" = "$existing" ]
 }
 
@@ -72,25 +95,25 @@ mkdir -p "$key_dir"
 chmod 700 "$key_dir" 2>/dev/null || true
 
 if [ "$force" -eq 1 ]; then
-    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$priv_file" >/dev/null 2>&1
+    run_openssl openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$priv_file"
     chmod 600 "$priv_file" 2>/dev/null || true
-    openssl pkey -in "$priv_file" -pubout -out "$pub_file" >/dev/null 2>&1
+    run_openssl openssl pkey -in "$priv_file" -pubout -out "$pub_file"
     echo "로컬 JWT 키 쌍을 새로 생성했다(--force): $key_dir"
 elif [ -f "$priv_file" ] && [ -f "$pub_file" ]; then
     if verify_key_pair; then
         echo "기존 로컬 JWT 키 쌍이 있어 패스한다: $key_dir"
     else
-        echo "오류: 기존 개인키와 공개키가 서로 맞지 않는다 ($key_dir)."
-        echo "해결: 키를 새로 만들려면 './init-local-keys.sh --force'를 실행한다."
+        echo "오류: 기존 개인키와 공개키가 서로 맞지 않는다 ($key_dir)." >&2
+        echo "해결: 키를 새로 만들려면 './init-local-keys.sh --force'를 실행한다." >&2
         exit 1
     fi
 elif [ -f "$priv_file" ] && [ ! -f "$pub_file" ]; then
-    openssl pkey -in "$priv_file" -pubout -out "$pub_file" >/dev/null 2>&1
+    run_openssl openssl pkey -in "$priv_file" -pubout -out "$pub_file"
     echo "기존 개인키에서 누락된 공개키만 생성했다: $pub_file"
 else
-    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$priv_file" >/dev/null 2>&1
+    run_openssl openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$priv_file"
     chmod 600 "$priv_file" 2>/dev/null || true
-    openssl pkey -in "$priv_file" -pubout -out "$pub_file" >/dev/null 2>&1
+    run_openssl openssl pkey -in "$priv_file" -pubout -out "$pub_file"
     echo "로컬 JWT 키 쌍을 생성했다: $key_dir"
 fi
 
@@ -134,7 +157,7 @@ get_env_val() {
 }
 
 cur_priv=$(get_env_val "JWT_PRIVATE_KEY_LOCATION")
-cur_pub=$(get_env_val "JWT_PUBLIC_KEY_LOCATION")
+cur_pub=$(get_env_val "JWT_USER_PUBLIC_KEY_LOCATION")
 cur_svc_token=$(get_env_val "SERVICE_TOKEN")
 
 need_priv_update=0
@@ -150,7 +173,7 @@ if [ "$force" -eq 1 ] || [ "$need_priv_update" -eq 1 ]; then
     upsert_env_key "JWT_PRIVATE_KEY_LOCATION" "$priv_uri"
 fi
 if [ "$force" -eq 1 ] || [ "$need_pub_update" -eq 1 ]; then
-    upsert_env_key "JWT_PUBLIC_KEY_LOCATION" "$pub_uri"
+    upsert_env_key "JWT_USER_PUBLIC_KEY_LOCATION" "$pub_uri"
 fi
 if [ -z "$cur_svc_token" ] || [ "$cur_svc_token" = "local-dev-service-token-change-me" ]; then
     new_token=$(openssl rand -hex 32)
@@ -158,7 +181,7 @@ if [ -z "$cur_svc_token" ] || [ "$cur_svc_token" = "local-dev-service-token-chan
     echo "SERVICE_TOKEN 초기값을 infrastructure/local/.env에 설정했다."
 fi
 if ! grep -q '^PORTONE_API_SECRET=' "$env_file"; then
-    printf '\n# 포트원 V2 실연동 시크릿 (user-service 전용, 선택 사항)\nPORTONE_API_SECRET=\nPORTONE_STORE_ID=\n' >> "$env_file"
+    printf '\n# 포트원 V2 실연동 시크릿 (user-service 전용 · local/test 외 프로필에서 필요)\nPORTONE_API_SECRET=\nPORTONE_STORE_ID=\n' >> "$env_file"
 fi
 
-echo "완료: infrastructure/local/.env 설정 준비됨 (JWT_PRIVATE_KEY_LOCATION / JWT_PUBLIC_KEY_LOCATION / SERVICE_TOKEN, 원문 미출력)"
+echo "완료: infrastructure/local/.env 설정 준비됨 (JWT_PRIVATE_KEY_LOCATION / JWT_USER_PUBLIC_KEY_LOCATION / SERVICE_TOKEN, 원문 미출력)"

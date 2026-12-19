@@ -79,21 +79,16 @@ fs_path_to_spring_uri() {
     fi
 }
 
-# .env가 없거나 키가 아직 준비되지 않았으면(환경 변수 오버라이드 없는 초기 상태) 없는 항목만 자동 초기화한다
-if [ ! -f "$here/.env" ]; then
+# 쉘 환경 변수로 키 경로를 따로 지정한 경우만 빼고 init-local-keys.sh를 실행한다.
+# cp .env.example .env 직후(예시 값 <내계정> 포함)에도 없는 키·토큰을 자동 초기화하며, 이미 설정된 키와 토큰은 유지된다.
+if [ -z "${JWT_PRIVATE_KEY_LOCATION:-}" ] && [ -z "${JWT_USER_PUBLIC_KEY_LOCATION:-}" ]; then
     sh "$here/init-local-keys.sh" || exit 1
-elif [ -z "${JWT_PRIVATE_KEY_LOCATION:-}" ] && [ -z "${JWT_PUBLIC_KEY_LOCATION:-}" ]; then
-    _cur_priv=$(sed -n 's/^JWT_PRIVATE_KEY_LOCATION=//p' "$here/.env" | tail -n 1 | tr -d '\r')
-    _cur_pub=$(sed -n 's/^JWT_PUBLIC_KEY_LOCATION=//p' "$here/.env" | tail -n 1 | tr -d '\r')
-    if [ -z "$_cur_priv" ] && [ -z "$_cur_pub" ]; then
-        sh "$here/init-local-keys.sh" || exit 1
-    fi
 fi
 
 local_db_pw=$(read_env_setting LOCAL_DB_PASSWORD)
 local_db_port=$(read_env_setting LOCAL_DB_PORT)
 jwt_priv_raw=$(read_env_setting JWT_PRIVATE_KEY_LOCATION)
-jwt_pub_raw=$(read_env_setting JWT_PUBLIC_KEY_LOCATION)
+jwt_pub_raw=$(read_env_setting JWT_USER_PUBLIC_KEY_LOCATION)
 service_token=$(read_env_setting SERVICE_TOKEN)
 portone_secret=$(read_env_setting PORTONE_API_SECRET)
 portone_store_id=$(read_env_setting PORTONE_STORE_ID)
@@ -118,8 +113,8 @@ if [ "$need_jwt" -eq 1 ]; then
         exit 1
     fi
     if [ -z "$jwt_pub_raw" ]; then
-        echo '오류: JWT_PUBLIC_KEY_LOCATION이 설정되지 않았다.'
-        echo "해결: infrastructure/local/.env에 JWT_PUBLIC_KEY_LOCATION을 지정하거나 './init-local-keys.sh'를 실행한다."
+        echo '오류: JWT_USER_PUBLIC_KEY_LOCATION이 설정되지 않았다.'
+        echo "해결: infrastructure/local/.env에 JWT_USER_PUBLIC_KEY_LOCATION을 지정하거나 './init-local-keys.sh'를 실행한다."
         exit 1
     fi
 
@@ -133,7 +128,7 @@ if [ "$need_jwt" -eq 1 ]; then
     fi
     if [ ! -f "$jwt_pub_fs" ]; then
         echo "오류: JWT 공개키 파일을 찾을 수 없다 ($jwt_pub_raw)."
-        echo "해결: infrastructure/local/.env의 JWT_PUBLIC_KEY_LOCATION 경로를 확인하거나 './init-local-keys.sh'를 실행한다."
+        echo "해결: infrastructure/local/.env의 JWT_USER_PUBLIC_KEY_LOCATION 경로를 확인하거나 './init-local-keys.sh'를 실행한다."
         exit 1
     fi
 
@@ -147,13 +142,13 @@ if [ "$need_jwt" -eq 1 ]; then
     configured_pub=$(openssl pkey -pubin -in "$jwt_pub_fs" -pubout 2>/dev/null | tr -d '\r')
     if [ -z "$configured_pub" ]; then
         echo "오류: JWT 공개키 PEM을 읽지 못했다 ($jwt_pub_raw)."
-        echo "해결: X.509 RSA 공개키 파일인지 확인하고, infrastructure/local/.env의 JWT_PUBLIC_KEY_LOCATION을 고치거나 './init-local-keys.sh --force'로 다시 만든다."
+        echo "해결: X.509 RSA 공개키 파일인지 확인하고, infrastructure/local/.env의 JWT_USER_PUBLIC_KEY_LOCATION을 고치거나 './init-local-keys.sh --force'로 다시 만든다."
         exit 1
     fi
 
     if [ "$derived_pub" != "$configured_pub" ]; then
         echo '오류: JWT 개인키와 공개키가 서로 다른 키 쌍이다.'
-        echo "해결: infrastructure/local/.env의 JWT_PRIVATE_KEY_LOCATION과 JWT_PUBLIC_KEY_LOCATION이 같은 키 쌍을 가리키도록 고치거나 './init-local-keys.sh --force'로 재생성한다."
+        echo "해결: infrastructure/local/.env의 JWT_PRIVATE_KEY_LOCATION과 JWT_USER_PUBLIC_KEY_LOCATION이 같은 키 쌍을 가리키도록 고치거나 './init-local-keys.sh --force'로 재생성한다."
         exit 1
     fi
 
@@ -175,6 +170,7 @@ done
 [ -n "$jdk" ] || { echo 'JDK 21 이상을 찾지 못했다. JAVA_HOME을 JDK 21 폴더로 맞춘다'; exit 1; }
 export JAVA_HOME=$jdk
 
+# local-init은 1회 실행 후 종료(restart: "no")되므로 --wait 대상에서 제외하고 상시 컨테이너만 대기한다
 docker compose up -d --wait mariadb mariadb-openbank mariadb-bank postgres-ai valkey broker || { echo 'Compose를 띄우지 못했다. docker compose ps로 상태를 본다'; exit 1; }
 mkdir -p logs
 started=
@@ -204,7 +200,7 @@ for a in $apps; do
             [ -n "$portone_store_id" ] && svc_env+=("PORTONE_STORE_ID=$portone_store_id")
             ;;
         gateway)
-            svc_env+=("JWT_PUBLIC_KEY_LOCATION=$jwt_pub_uri")
+            svc_env+=("JWT_USER_PUBLIC_KEY_LOCATION=$jwt_pub_uri")
             ;;
         contract|trade|notification|admin|document|open-banking)
             [ -n "$service_token" ] && svc_env+=("SERVICE_TOKEN=$service_token")
@@ -215,6 +211,7 @@ for a in $apps; do
     (cd "$repo" && exec nohup env \
         -u JWT_PRIVATE_KEY_LOCATION \
         -u JWT_PUBLIC_KEY_LOCATION \
+        -u JWT_USER_PUBLIC_KEY_LOCATION \
         -u SERVICE_TOKEN \
         -u PORTONE_API_SECRET \
         -u PORTONE_STORE_ID \

@@ -11,6 +11,10 @@ services:
     entrypoint: ["/bin/sh", "/local/init-local-keys.sh"]
     volumes:
       - .:/local
+      - ./init-local-keys.sh:/local/init-local-keys.sh:ro
+      - ./.env.example:/local/.env.example:ro
+      - ./compose.yaml:/local/compose.yaml:ro
+      - ./db:/local/db:ro
       - ${HOME:-${USERPROFILE}}/.baroborrow/keys:/keys
   # 앱 DB: 서비스 6개의 스키마. 처음 켤 때 빈 스키마와 계정만 만들고, 표는 서비스의 Flyway가 만든다
   mariadb:

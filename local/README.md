@@ -53,15 +53,15 @@ docker compose up -d
 ./dev-up.sh --skip user              # user는 빼고 실행 (IntelliJ에서 user만 따로 실행할 때)
 ```
 
-- **기동 전 JWT 키 검증**: `user` 또는 `gateway`를 띄우기 전에 `JWT_PRIVATE_KEY_LOCATION`·`JWT_PUBLIC_KEY_LOCATION` 누락, 파일 미존재, PEM 형식 오류, 개인키와 공개키 쌍 불일치를 `openssl`로 검사한다. 문제가 있으면 수정해야 할 `.env` 항목과 해결 명령을 출력하고 즉시 중단한다.
+- **기동 전 JWT 키 검증**: `user` 또는 `gateway`를 띄우기 전에 `JWT_PRIVATE_KEY_LOCATION`·`JWT_USER_PUBLIC_KEY_LOCATION` 누락, 파일 미존재, PEM 형식 오류, 개인키와 공개키 쌍 불일치를 `openssl`로 검사한다. 문제가 있으면 수정해야 할 `.env` 항목과 해결 명령을 출력하고 즉시 중단한다.
 - **서비스별 최소 주입**: `.env` 값을 전역으로 흘리지 않고 서비스 프로세스마다 필요한 변수만 전달한다.
 
 | 환경 변수 | 주입 대상 서비스 | 비고 |
 |---|---|---|
 | `JWT_PRIVATE_KEY_LOCATION` | `user` | RS256 서명용 PKCS#8 개인키 경로 (`file:...`) |
-| `JWT_PUBLIC_KEY_LOCATION` | `gateway` | RS256 검증용 X.509 공개키 경로 (`file:...`) |
+| `JWT_USER_PUBLIC_KEY_LOCATION` | `gateway` | 회원 토큰 RS256 검증용 X.509 공개키 경로 (`file:...`) |
 | `SERVICE_TOKEN` | `user`, `contract`, `trade`, `notification`, `admin`, `document`, `open-banking` | `/internal/**` 호출·검증용 공용 로컬 토큰 (`X-Service-Token`) |
-| `PORTONE_API_SECRET`, `PORTONE_STORE_ID` | `user` | 포트원 V2 실연동 시에만 설정(미설정 시 로컬 Mock 동작) |
+| `PORTONE_API_SECRET`, `PORTONE_STORE_ID` | `user` | `local`·`test` 프로필에서는 쓰이지 않으며, 그 외 프로필로 띄울 때 필요 |
 | `LOCAL_DB_PASSWORD`, `LOCAL_DB_PORT` | 전체 Java 서비스 | Compose DB 비밀번호·포트 변경 시 동기화 |
 
 ### 3. IntelliJ에서 특정 서비스만 따로 실행할 때
@@ -71,11 +71,12 @@ docker compose up -d
 - **방법 A (`EnvFile` 플러그인 사용, 권장)**
   1. IntelliJ Marketplace에서 `EnvFile` 플러그인 설치
   2. 실행 설정(`user local`, `gateway local` 등) → `EnvFile` 탭 → `Enable EnvFile` 체크 → `+`로 `infrastructure/local/.env` 추가
-  3. 서비스 코드에 필요 없는 변수가 있더라도 각 서비스는 자기 설정에 선언된 변수만 읽는다(보안상 `PORTONE_API_SECRET`은 `user` 실행 시에만 필요할 때 입력 권장).
+  3. 서비스 코드에 필요 없는 변수가 있더라도 각 서비스는 자기 설정에 선언된 변수만 읽는다(`PORTONE_API_SECRET`은 `local`·`test` 외 프로필로 띄울 때만 필요).
+  - `gateway-service`는 `application-local.yaml`의 `spring.config.import`가 기본 배치(`../infrastructure/local/.env`)를 자동 로드하므로, 기본 폴더 배치에서는 별도 설정 없이도 동작한다.
 - **방법 B (플러그인 없이 Run Configuration 환경 변수에 직접 입력)**
   - 실행 설정 → `Environment variables`에 `infrastructure/local/.env`에서 해당 서비스에 필요한 항목만 복사해 넣는다.
-    - `user local`: `JWT_PRIVATE_KEY_LOCATION`, `SERVICE_TOKEN` (+ 실연동 시 `PORTONE_API_SECRET`, `PORTONE_STORE_ID`)
-    - `gateway local`: `JWT_PUBLIC_KEY_LOCATION`
+    - `user local`: `JWT_PRIVATE_KEY_LOCATION`, `SERVICE_TOKEN` (`local`·`test` 외 프로필 실행 시 `PORTONE_API_SECRET`, `PORTONE_STORE_ID` 추가)
+    - `gateway local`: `JWT_USER_PUBLIC_KEY_LOCATION`
     - 그 외 내부 HTTP 참여 서비스(`contract` · `trade` · `notification` · `admin` · `document` · `open-banking`): `SERVICE_TOKEN`
 
 ### 4. 후속 작업 연계 기준 (Admin JWT 분리 · AWS Dev·Prod 주입)
@@ -85,9 +86,9 @@ docker compose up -d
 | 구분 | 환경 변수명 | 담당 서비스 | 후속 작업 위치 |
 |---|---|---|---|
 | 회원 JWT 서명 | `JWT_PRIVATE_KEY_LOCATION` | `user-service` | AWS Dev·Prod Secrets Manager + Pod Identity 마운트/주입 |
-| 회원 JWT 검증 | `JWT_PUBLIC_KEY_LOCATION` | `gateway-service` | AWS Dev·Prod Secrets Manager / Config 주입 |
-| 관리자 JWT 서명 (예정) | `ADMIN_JWT_PRIVATE_KEY_LOCATION` | `admin-service` | Admin JWT 키 분리 작업에서 적용 |
-| 관리자 JWT 검증 (예정) | `ADMIN_JWT_PUBLIC_KEY_LOCATION` | `gateway-service` | Admin JWT 키 분리 작업에서 적용 |
+| 회원 JWT 검증 | `JWT_USER_PUBLIC_KEY_LOCATION` | `gateway-service` | AWS Dev·Prod Secrets Manager / Config 주입 |
+| 관리자 JWT 서명 (예정) | `JWT_ADMIN_PRIVATE_KEY_LOCATION` | `admin-service` | Admin JWT 키 분리 작업에서 적용 |
+| 관리자 JWT 검증 (예정) | `JWT_ADMIN_PUBLIC_KEY_LOCATION` | `gateway-service` | Admin JWT 키 분리 작업에서 적용 |
 | 내부 HTTP 서비스 토큰 | `SERVICE_TOKEN` | 내부 호출 참여 전체 (`user`, `contract`, `trade`, `notification`, `admin`, `document`, `open-banking`, `ai`) | AWS Dev·Prod 공통 Secret 주입 (환경별 별도 값) |
 | 포트원 V2 시크릿 | `PORTONE_API_SECRET`, `PORTONE_STORE_ID` | `user-service` | AWS Dev·Prod `user-service` 전용 Secret 주입 |
 
