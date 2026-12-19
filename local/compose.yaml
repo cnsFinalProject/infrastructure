@@ -1,5 +1,21 @@
 name: barobaro-local
 services:
+  # 로컬 JWT 키 쌍(.pem)과 .env의 SERVICE_TOKEN이 없으면 없는 것만 자동 생성하고 종료한다(이미 있으면 패스)
+  local-init:
+    image: alpine/openssl:3.5.0
+    restart: "no"
+    environment:
+      BAROBORROW_IN_DOCKER: "1"
+      BAROBORROW_KEY_DIR: /keys
+      HOST_HOME: ${HOME:-${USERPROFILE}}
+    entrypoint: ["/bin/sh", "/local/init-local-keys.sh"]
+    volumes:
+      - .:/local
+      - ./init-local-keys.sh:/local/init-local-keys.sh:ro
+      - ./.env.example:/local/.env.example:ro
+      - ./compose.yaml:/local/compose.yaml:ro
+      - ./db:/local/db:ro
+      - ${HOME:-${USERPROFILE}}/.baroborrow/keys:/keys
   # 앱 DB: 서비스 6개의 스키마. 처음 켤 때 빈 스키마와 계정만 만들고, 표는 서비스의 Flyway가 만든다
   mariadb:
     image: mariadb:11.4

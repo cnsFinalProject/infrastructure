@@ -21,6 +21,77 @@
 | open-banking | 8088 | 5011 |
 | gateway | 8080 | 5012 |
 
+## 로컬 키 · Secret 설정
+
+로컬 환경의 JWT 키 경로, 내부 통신 토큰(`SERVICE_TOKEN`), 포트원 시크릿(`PORTONE_API_SECRET`)은 `infrastructure/local`을 단일 기준으로 관리한다.
+
+- **변수 이름 · 경로 예시**: [.env.example](.env.example) (Git 추적 대상)
+- **실제 로컬 값**: `infrastructure/local/.env` (`.gitignore` 제외 대상, 팀원 PC마다 달라도 됨)
+- **JWT PEM 파일 위치**: 저장소 밖 팀원별 로컬 경로(기본 `~/.baroborrow/keys/`)에 보관하고 `.env`에는 파일 경로(`file:...`)만 기록한다.
+
+### 1. 자동 로컬 키 쌍 · 토큰 초기화 (`docker compose up -d`)
+
+팀원은 별도 명령을 외울 필요 없이 평소처럼 `docker compose up -d`(또는 `./dev-up.sh`)만 실행하면 된다.
+
+```bash
+docker compose up -d
+```
+
+- `compose.yaml`의 1회성 `local-init` 컨테이너가 팀원 홈 디렉터리(`~/.baroborrow/keys/`)와 `infrastructure/local/.env`를 확인해 **없는 항목만 자동으로 생성**하고 종료한다.
+  - `jwt-private.pem` · `jwt-public.pem` 둘 다 있으면 **패스** (재시작해도 같은 키 쌍 유지)
+  - `jwt-private.pem`만 있고 `jwt-public.pem`이 없으면 기존 개인키에서 **공개키만 생성**
+  - 개인키가 없으면 RSA 2048 PKCS#8 개인키(`chmod 600`)와 X.509 공개키를 새로 생성
+  - `.env`가 없으면 `.env.example`을 복사하고, 비어 있는 `JWT_*` 경로(현재 PC 홈 기준 `file:...`)와 `SERVICE_TOKEN` 초기값만 채운다.
+- 키 쌍을 강제로 새로 교체하고 싶을 때만 `./init-local-keys.sh --force`를 실행한다.
+- Gateway에 커밋되어 있던 기존 `src/main/resources/local/jwt-public.pem`은 테스트에서 사용하지 않았고(`TestTokens`가 런타임 키 생성), 로컬 키 기준을 `infrastructure/local/.env` 하나로 통일하기 위해 제거했다.
+
+### 2. 통합 실행(`dev-up.sh`)의 사전 검증과 서비스별 주입
+
+```bash
+./dev-up.sh                          # Compose + 전체 서비스 기동
+./dev-up.sh --root ../baro_service   # 서비스 저장소 상위 폴더가 다를 때
+./dev-up.sh --skip user              # user는 빼고 실행 (IntelliJ에서 user만 따로 실행할 때)
+```
+
+- **기동 전 JWT 키 검증**: `user` 또는 `gateway`를 띄우기 전에 `JWT_PRIVATE_KEY_LOCATION`·`JWT_USER_PUBLIC_KEY_LOCATION` 누락, 파일 미존재, PEM 형식 오류, 개인키와 공개키 쌍 불일치를 `openssl`로 검사한다. 문제가 있으면 수정해야 할 `.env` 항목과 해결 명령을 출력하고 즉시 중단한다.
+- **서비스별 최소 주입**: `.env` 값을 전역으로 흘리지 않고 서비스 프로세스마다 필요한 변수만 전달한다.
+
+| 환경 변수 | 주입 대상 서비스 | 비고 |
+|---|---|---|
+| `JWT_PRIVATE_KEY_LOCATION` | `user` | RS256 서명용 PKCS#8 개인키 경로 (`file:...`) |
+| `JWT_USER_PUBLIC_KEY_LOCATION` | `gateway` | 회원 토큰 RS256 검증용 X.509 공개키 경로 (`file:...`) |
+| `SERVICE_TOKEN` | `user`, `contract`, `trade`, `notification`, `admin`, `document`, `open-banking` | `/internal/**` 호출·검증용 공용 로컬 토큰 (`X-Service-Token`) |
+| `PORTONE_API_SECRET`, `PORTONE_STORE_ID` | `user` | `local`·`test` 프로필에서는 쓰이지 않으며, 그 외 프로필로 띄울 때 필요 |
+| `LOCAL_DB_PASSWORD`, `LOCAL_DB_PORT` | 전체 Java 서비스 | Compose DB 비밀번호·포트 변경 시 동기화 |
+
+### 3. IntelliJ에서 특정 서비스만 따로 실행할 때
+
+작업 중인 서비스만 `--skip`으로 빼고 IntelliJ에서 `<서비스> local` 실행 설정으로 띄울 때도 `infrastructure/local/.env`의 같은 값을 사용한다.
+
+- **방법 A (`EnvFile` 플러그인 사용, 권장)**
+  1. IntelliJ Marketplace에서 `EnvFile` 플러그인 설치
+  2. 실행 설정(`user local`, `gateway local` 등) → `EnvFile` 탭 → `Enable EnvFile` 체크 → `+`로 `infrastructure/local/.env` 추가
+  3. 서비스 코드에 필요 없는 변수가 있더라도 각 서비스는 자기 설정에 선언된 변수만 읽는다(`PORTONE_API_SECRET`은 `local`·`test` 외 프로필로 띄울 때만 필요).
+  - `gateway-service`는 `application-local.yaml`의 `spring.config.import`가 기본 배치(`../infrastructure/local/.env`)를 자동 로드하므로, 기본 폴더 배치에서는 별도 설정 없이도 동작한다.
+- **방법 B (플러그인 없이 Run Configuration 환경 변수에 직접 입력)**
+  - 실행 설정 → `Environment variables`에 `infrastructure/local/.env`에서 해당 서비스에 필요한 항목만 복사해 넣는다.
+    - `user local`: `JWT_PRIVATE_KEY_LOCATION`, `SERVICE_TOKEN` (`local`·`test` 외 프로필 실행 시 `PORTONE_API_SECRET`, `PORTONE_STORE_ID` 추가)
+    - `gateway local`: `JWT_USER_PUBLIC_KEY_LOCATION`
+    - 그 외 내부 HTTP 참여 서비스(`contract` · `trade` · `notification` · `admin` · `document` · `open-banking`): `SERVICE_TOKEN`
+
+### 4. 후속 작업 연계 기준 (Admin JWT 분리 · AWS Dev·Prod 주입)
+
+이번 구성은 로컬 실행 환경 범위다. Admin JWT 키 분리와 AWS Dev·Prod 주입은 각 배포 작업에서 아래 변수명과 담당 서비스 기준으로 이어간다.
+
+| 구분 | 환경 변수명 | 담당 서비스 | 후속 작업 위치 |
+|---|---|---|---|
+| 회원 JWT 서명 | `JWT_PRIVATE_KEY_LOCATION` | `user-service` | AWS Dev·Prod Secrets Manager + Pod Identity 마운트/주입 |
+| 회원 JWT 검증 | `JWT_USER_PUBLIC_KEY_LOCATION` | `gateway-service` | AWS Dev·Prod Secrets Manager / Config 주입 |
+| 관리자 JWT 서명 (예정) | `JWT_ADMIN_PRIVATE_KEY_LOCATION` | `admin-service` | Admin JWT 키 분리 작업에서 적용 |
+| 관리자 JWT 검증 (예정) | `JWT_ADMIN_PUBLIC_KEY_LOCATION` | `gateway-service` | Admin JWT 키 분리 작업에서 적용 |
+| 내부 HTTP 서비스 토큰 | `SERVICE_TOKEN` | 내부 호출 참여 전체 (`user`, `contract`, `trade`, `notification`, `admin`, `document`, `open-banking`, `ai`) | AWS Dev·Prod 공통 Secret 주입 (환경별 별도 값) |
+| 포트원 V2 시크릿 | `PORTONE_API_SECRET`, `PORTONE_STORE_ID` | `user-service` | AWS Dev·Prod `user-service` 전용 Secret 주입 |
+
 ## DB 스키마 (DDL v1.4.2)
 
 MariaDB는 설계와 같게 3대로 띄우고, ai 서비스는 PostgreSQL을 따로 쓴다. 처음 켤 때 계정이 만들어진다. MariaDB 3대는 빈 스키마만 만들고([db/init/](db/init/)의 `00_*.sql`), 표는 서비스가 켜질 때 그 서비스 저장소의 Flyway 파일(`src/main/resources/db/migration`)이 만든다. 모의 은행은 bank-service를 은행마다 하나씩(프로필 `bank-a` · `bank-b`) 띄운다. ai DB는 지금처럼 [db/ddl/](db/ddl/)의 DDL이 처음 켤 때 표까지 만든다.
