@@ -54,6 +54,14 @@ esac
 priv_file="$key_dir/jwt-private.pem"
 pub_file="$key_dir/jwt-public.pem"
 
+to_spring_uri() {
+    norm=$(printf '%s' "$1" | tr '\\' '/')
+    case "$norm" in
+        [A-Za-z]:/*) printf 'file:///%s' "$norm" ;;
+        *)           printf 'file:%s' "$norm" ;;
+    esac
+}
+
 verify_key_pair() {
     derived=$(openssl pkey -in "$priv_file" -pubout 2>/dev/null | tr -d '\r') || return 1
     existing=$(openssl pkey -pubin -in "$pub_file" -pubout 2>/dev/null | tr -d '\r') || return 1
@@ -86,17 +94,16 @@ else
     echo "로컬 JWT 키 쌍을 생성했다: $key_dir"
 fi
 
-if [ "$custom_dir" -eq 1 ]; then
-    if command -v cygpath >/dev/null 2>&1; then
-        priv_uri="file:///$(cygpath -m "$priv_file")"
-        pub_uri="file:///$(cygpath -m "$pub_file")"
-    else
-        priv_uri="file:$priv_file"
-        pub_uri="file:$pub_file"
-    fi
+if [ "$in_docker" = "1" ] && [ "$custom_dir" -eq 0 ] && [ -n "${HOST_HOME:-}" ]; then
+    host_base=$(printf '%s' "$HOST_HOME" | tr '\\' '/' | sed 's:/*$::')
+    priv_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-private.pem")
+    pub_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-public.pem")
+elif command -v cygpath >/dev/null 2>&1; then
+    priv_uri=$(to_spring_uri "$(cygpath -m "$priv_file")")
+    pub_uri=$(to_spring_uri "$(cygpath -m "$pub_file")")
 else
-    priv_uri='file:${user.home}/.baroborrow/keys/jwt-private.pem'
-    pub_uri='file:${user.home}/.baroborrow/keys/jwt-public.pem'
+    priv_uri=$(to_spring_uri "$priv_file")
+    pub_uri=$(to_spring_uri "$pub_file")
 fi
 
 env_file="$here/.env"
@@ -132,11 +139,11 @@ cur_svc_token=$(get_env_val "SERVICE_TOKEN")
 
 need_priv_update=0
 case "$cur_priv" in
-    ""|*"<내계정>"*) need_priv_update=1 ;;
+    ""|*"<내계정>"*|*'${user.home}'*) need_priv_update=1 ;;
 esac
 need_pub_update=0
 case "$cur_pub" in
-    ""|*"<내계정>"*) need_pub_update=1 ;;
+    ""|*"<내계정>"*|*'${user.home}'*) need_pub_update=1 ;;
 esac
 
 if [ "$force" -eq 1 ] || [ "$need_priv_update" -eq 1 ]; then

@@ -41,7 +41,7 @@ docker compose up -d
   - `jwt-private.pem` · `jwt-public.pem` 둘 다 있으면 **패스** (재시작해도 같은 키 쌍 유지)
   - `jwt-private.pem`만 있고 `jwt-public.pem`이 없으면 기존 개인키에서 **공개키만 생성**
   - 개인키가 없으면 RSA 2048 PKCS#8 개인키(`chmod 600`)와 X.509 공개키를 새로 생성
-  - `.env`가 없으면 `.env.example`을 복사하고, 비어 있는 `JWT_*` 경로(`file:${user.home}/.baroborrow/keys/...`)와 `SERVICE_TOKEN` 초기값만 채운다.
+  - `.env`가 없으면 `.env.example`을 복사하고, 비어 있는 `JWT_*` 경로(현재 PC 홈 기준 `file:...`)와 `SERVICE_TOKEN` 초기값만 채운다.
 - 키 쌍을 강제로 새로 교체하고 싶을 때만 `./init-local-keys.sh --force`를 실행한다.
 - Gateway에 커밋되어 있던 기존 `src/main/resources/local/jwt-public.pem`은 테스트에서 사용하지 않았고(`TestTokens`가 런타임 키 생성), 로컬 키 기준을 `infrastructure/local/.env` 하나로 통일하기 위해 제거했다.
 

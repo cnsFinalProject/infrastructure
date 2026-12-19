@@ -7,6 +7,7 @@ services:
     environment:
       BAROBORROW_IN_DOCKER: "1"
       BAROBORROW_KEY_DIR: /keys
+      HOST_HOME: ${HOME:-${USERPROFILE}}
     entrypoint: ["/bin/sh", "/local/init-local-keys.sh"]
     volumes:
       - .:/local
