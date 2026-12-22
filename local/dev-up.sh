@@ -79,9 +79,10 @@ fs_path_to_spring_uri() {
     fi
 }
 
-# 쉘 환경 변수로 키 경로를 따로 지정한 경우만 빼고 init-local-keys.sh를 실행한다.
+# 쉘 환경 변수로 키 경로를 모두 따로 지정한 경우만 빼고 init-local-keys.sh를 실행한다.
 # cp .env.example .env 직후(예시 값 <내계정> 포함)에도 없는 키·토큰을 자동 초기화하며, 이미 설정된 키와 토큰은 유지된다.
-if [ -z "${JWT_PRIVATE_KEY_LOCATION:-}" ] && [ -z "${JWT_USER_PUBLIC_KEY_LOCATION:-}" ]; then
+if [ -z "${JWT_PRIVATE_KEY_LOCATION:-}" ] || [ -z "${JWT_USER_PUBLIC_KEY_LOCATION:-}" ] \
+    || [ -z "${JWT_ADMIN_PRIVATE_KEY_LOCATION:-}" ] || [ -z "${JWT_ADMIN_PUBLIC_KEY_LOCATION:-}" ]; then
     sh "$here/init-local-keys.sh" || exit 1
 fi
 
@@ -89,72 +90,109 @@ local_db_pw=$(read_env_setting LOCAL_DB_PASSWORD)
 local_db_port=$(read_env_setting LOCAL_DB_PORT)
 jwt_priv_raw=$(read_env_setting JWT_PRIVATE_KEY_LOCATION)
 jwt_pub_raw=$(read_env_setting JWT_USER_PUBLIC_KEY_LOCATION)
+jwt_admin_priv_raw=$(read_env_setting JWT_ADMIN_PRIVATE_KEY_LOCATION)
+jwt_admin_pub_raw=$(read_env_setting JWT_ADMIN_PUBLIC_KEY_LOCATION)
 service_token=$(read_env_setting SERVICE_TOKEN)
 portone_secret=$(read_env_setting PORTONE_API_SECRET)
 portone_store_id=$(read_env_setting PORTONE_STORE_ID)
 
 jwt_priv_uri=
 jwt_pub_uri=
+jwt_admin_priv_uri=
+jwt_admin_pub_uri=
+user_verified_pub=
+admin_verified_pub=
 
-# user 또는 gateway를 띄울 때는 시작 전에 JWT 키 존재 여부와 개인키·공개키 쌍 일치를 검증한다
-need_jwt=0
-case $skip in *",user,"*) ;; *) need_jwt=1 ;; esac
-case $skip in *",gateway,"*) ;; *) need_jwt=1 ;; esac
+validate_jwt_pair() {
+    local label=$1 priv_var=$2 pub_var=$3 priv_raw=$4 pub_raw=$5
+    local out_priv_uri_var=$6 out_pub_uri_var=$7 out_pub_pem_var=$8
 
-if [ "$need_jwt" -eq 1 ]; then
-    command -v openssl >/dev/null 2>&1 || {
-        echo '오류: JWT 키 검증에 필요한 openssl을 찾지 못했다. Windows는 Git Bash, macOS는 기본 터미널에서 실행한다.'
-        exit 1
-    }
-
-    if [ -z "$jwt_priv_raw" ]; then
-        echo '오류: JWT_PRIVATE_KEY_LOCATION이 설정되지 않았다.'
-        echo "해결: infrastructure/local/.env에 JWT_PRIVATE_KEY_LOCATION을 지정하거나 './init-local-keys.sh'를 실행한다."
+    if [ -z "$priv_raw" ]; then
+        echo "오류: ${priv_var}이 설정되지 않았다."
+        echo "해결: infrastructure/local/.env에 ${priv_var}을 지정하거나 './init-local-keys.sh'를 실행한다."
         exit 1
     fi
-    if [ -z "$jwt_pub_raw" ]; then
-        echo '오류: JWT_USER_PUBLIC_KEY_LOCATION이 설정되지 않았다.'
-        echo "해결: infrastructure/local/.env에 JWT_USER_PUBLIC_KEY_LOCATION을 지정하거나 './init-local-keys.sh'를 실행한다."
+    if [ -z "$pub_raw" ]; then
+        echo "오류: ${pub_var}이 설정되지 않았다."
+        echo "해결: infrastructure/local/.env에 ${pub_var}을 지정하거나 './init-local-keys.sh'를 실행한다."
         exit 1
     fi
 
-    jwt_priv_fs=$(uri_to_fs_path "$jwt_priv_raw")
-    jwt_pub_fs=$(uri_to_fs_path "$jwt_pub_raw")
+    local priv_fs pub_fs derived_pub configured_pub
+    priv_fs=$(uri_to_fs_path "$priv_raw")
+    pub_fs=$(uri_to_fs_path "$pub_raw")
 
-    if [ ! -f "$jwt_priv_fs" ]; then
-        echo "오류: JWT 개인키 파일을 찾을 수 없다 ($jwt_priv_raw)."
-        echo "해결: infrastructure/local/.env의 JWT_PRIVATE_KEY_LOCATION 경로를 확인하거나 './init-local-keys.sh'를 실행한다."
+    if [ ! -f "$priv_fs" ]; then
+        echo "오류: ${label} JWT 개인키 파일을 찾을 수 없다 ($priv_raw)."
+        echo "해결: infrastructure/local/.env의 ${priv_var} 경로를 확인하거나 './init-local-keys.sh'를 실행한다."
         exit 1
     fi
-    if [ ! -f "$jwt_pub_fs" ]; then
-        echo "오류: JWT 공개키 파일을 찾을 수 없다 ($jwt_pub_raw)."
-        echo "해결: infrastructure/local/.env의 JWT_USER_PUBLIC_KEY_LOCATION 경로를 확인하거나 './init-local-keys.sh'를 실행한다."
+    if [ ! -f "$pub_fs" ]; then
+        echo "오류: ${label} JWT 공개키 파일을 찾을 수 없다 ($pub_raw)."
+        echo "해결: infrastructure/local/.env의 ${pub_var} 경로를 확인하거나 './init-local-keys.sh'를 실행한다."
         exit 1
     fi
 
-    derived_pub=$(openssl pkey -in "$jwt_priv_fs" -pubout 2>/dev/null | tr -d '\r')
+    derived_pub=$(openssl pkey -in "$priv_fs" -pubout 2>/dev/null | tr -d '\r')
     if [ -z "$derived_pub" ]; then
-        echo "오류: JWT 개인키 PEM을 읽지 못했다 ($jwt_priv_raw)."
-        echo "해결: PKCS#8 RSA 개인키 파일인지 확인하고, infrastructure/local/.env의 JWT_PRIVATE_KEY_LOCATION을 고치거나 './init-local-keys.sh --force'로 다시 만든다."
+        echo "오류: ${label} JWT 개인키 PEM을 읽지 못했다 ($priv_raw)."
+        echo "해결: PKCS#8 RSA 개인키 파일인지 확인하고, infrastructure/local/.env의 ${priv_var}을 고치거나 './init-local-keys.sh --force'로 다시 만든다."
         exit 1
     fi
 
-    configured_pub=$(openssl pkey -pubin -in "$jwt_pub_fs" -pubout 2>/dev/null | tr -d '\r')
+    configured_pub=$(openssl pkey -pubin -in "$pub_fs" -pubout 2>/dev/null | tr -d '\r')
     if [ -z "$configured_pub" ]; then
-        echo "오류: JWT 공개키 PEM을 읽지 못했다 ($jwt_pub_raw)."
-        echo "해결: X.509 RSA 공개키 파일인지 확인하고, infrastructure/local/.env의 JWT_USER_PUBLIC_KEY_LOCATION을 고치거나 './init-local-keys.sh --force'로 다시 만든다."
+        echo "오류: ${label} JWT 공개키 PEM을 읽지 못했다 ($pub_raw)."
+        echo "해결: X.509 RSA 공개키 파일인지 확인하고, infrastructure/local/.env의 ${pub_var}을 고치거나 './init-local-keys.sh --force'로 다시 만든다."
         exit 1
     fi
 
     if [ "$derived_pub" != "$configured_pub" ]; then
-        echo '오류: JWT 개인키와 공개키가 서로 다른 키 쌍이다.'
-        echo "해결: infrastructure/local/.env의 JWT_PRIVATE_KEY_LOCATION과 JWT_USER_PUBLIC_KEY_LOCATION이 같은 키 쌍을 가리키도록 고치거나 './init-local-keys.sh --force'로 재생성한다."
+        echo "오류: ${label} JWT 개인키와 공개키가 서로 다른 키 쌍이다."
+        echo "해결: infrastructure/local/.env의 ${priv_var}과 ${pub_var}이 같은 키 쌍을 가리키도록 고치거나 './init-local-keys.sh --force'로 재생성한다."
         exit 1
     fi
 
-    jwt_priv_uri=$(fs_path_to_spring_uri "$jwt_priv_fs")
-    jwt_pub_uri=$(fs_path_to_spring_uri "$jwt_pub_fs")
-    echo '사전 검증 통과: JWT 개인키·공개키 쌍 일치 확인 완료'
+    printf -v "$out_priv_uri_var" '%s' "$(fs_path_to_spring_uri "$priv_fs")"
+    printf -v "$out_pub_uri_var" '%s' "$(fs_path_to_spring_uri "$pub_fs")"
+    printf -v "$out_pub_pem_var" '%s' "$configured_pub"
+}
+
+# user·admin·gateway를 띄울 때는 시작 전에 해당 JWT 키 존재 여부와 개인키·공개키 쌍 일치, 회원/관리자 키 분리를 검증한다
+need_user_jwt=0
+need_admin_jwt=0
+case $skip in *",user,"*) ;; *) need_user_jwt=1 ;; esac
+case $skip in *",admin,"*) ;; *) need_admin_jwt=1 ;; esac
+case $skip in *",gateway,"*) ;; *) need_user_jwt=1; need_admin_jwt=1 ;; esac
+
+if [ "$need_user_jwt" -eq 1 ] || [ "$need_admin_jwt" -eq 1 ]; then
+    command -v openssl >/dev/null 2>&1 || {
+        echo '오류: JWT 키 검증에 필요한 openssl을 찾지 못했다. Windows는 Git Bash, macOS는 기본 터미널에서 실행한다.'
+        exit 1
+    }
+fi
+
+if [ "$need_user_jwt" -eq 1 ]; then
+    validate_jwt_pair "회원" JWT_PRIVATE_KEY_LOCATION JWT_USER_PUBLIC_KEY_LOCATION \
+        "$jwt_priv_raw" "$jwt_pub_raw" jwt_priv_uri jwt_pub_uri user_verified_pub
+fi
+
+if [ "$need_admin_jwt" -eq 1 ]; then
+    validate_jwt_pair "관리자" JWT_ADMIN_PRIVATE_KEY_LOCATION JWT_ADMIN_PUBLIC_KEY_LOCATION \
+        "$jwt_admin_priv_raw" "$jwt_admin_pub_raw" jwt_admin_priv_uri jwt_admin_pub_uri admin_verified_pub
+fi
+
+if [ "$need_user_jwt" -eq 1 ] && [ "$need_admin_jwt" -eq 1 ]; then
+    if [ "$user_verified_pub" = "$admin_verified_pub" ]; then
+        echo '오류: 회원 JWT 키 쌍과 관리자 JWT 키 쌍이 동일하다.'
+        echo "해결: 서로 다른 키 쌍을 가리키도록 infrastructure/local/.env를 수정하거나 './init-local-keys.sh --force'로 재생성한다."
+        exit 1
+    fi
+    echo '사전 검증 통과: 회원·관리자 JWT 키 두 쌍 일치 및 상호 분리 확인 완료'
+elif [ "$need_user_jwt" -eq 1 ]; then
+    echo '사전 검증 통과: 회원 JWT 개인키·공개키 쌍 일치 확인 완료'
+elif [ "$need_admin_jwt" -eq 1 ]; then
+    echo '사전 검증 통과: 관리자 JWT 개인키·공개키 쌍 일치 확인 완료'
 fi
 
 if [ -z "$service_token" ] || [ "$service_token" = "local-dev-service-token-change-me" ]; then
@@ -199,10 +237,15 @@ for a in $apps; do
             [ -n "$portone_secret" ] && svc_env+=("PORTONE_API_SECRET=$portone_secret")
             [ -n "$portone_store_id" ] && svc_env+=("PORTONE_STORE_ID=$portone_store_id")
             ;;
+        admin)
+            svc_env+=("JWT_ADMIN_PRIVATE_KEY_LOCATION=$jwt_admin_priv_uri")
+            [ -n "$service_token" ] && svc_env+=("SERVICE_TOKEN=$service_token")
+            ;;
         gateway)
             svc_env+=("JWT_USER_PUBLIC_KEY_LOCATION=$jwt_pub_uri")
+            svc_env+=("JWT_ADMIN_PUBLIC_KEY_LOCATION=$jwt_admin_pub_uri")
             ;;
-        contract|trade|notification|admin|document|open-banking)
+        contract|trade|notification|document|open-banking)
             [ -n "$service_token" ] && svc_env+=("SERVICE_TOKEN=$service_token")
             ;;
     esac
@@ -212,6 +255,8 @@ for a in $apps; do
         -u JWT_PRIVATE_KEY_LOCATION \
         -u JWT_PUBLIC_KEY_LOCATION \
         -u JWT_USER_PUBLIC_KEY_LOCATION \
+        -u JWT_ADMIN_PRIVATE_KEY_LOCATION \
+        -u JWT_ADMIN_PUBLIC_KEY_LOCATION \
         -u SERVICE_TOKEN \
         -u PORTONE_API_SECRET \
         -u PORTONE_STORE_ID \
