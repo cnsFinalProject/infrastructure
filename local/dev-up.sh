@@ -81,8 +81,8 @@ fs_path_to_spring_uri() {
 
 # 쉘 환경 변수로 키 경로를 모두 따로 지정한 경우만 빼고 init-local-keys.sh를 실행한다.
 # cp .env.example .env 직후(예시 값 <내계정> 포함)에도 없는 키·토큰을 자동 초기화하며, 이미 설정된 키와 토큰은 유지된다.
-if [ -z "${JWT_PRIVATE_KEY_LOCATION:-}" ] && [ -z "${JWT_USER_PUBLIC_KEY_LOCATION:-}" ] \
-    && [ -z "${JWT_ADMIN_PRIVATE_KEY_LOCATION:-}" ] && [ -z "${JWT_ADMIN_PUBLIC_KEY_LOCATION:-}" ]; then
+if [ -z "${JWT_PRIVATE_KEY_LOCATION:-}" ] || [ -z "${JWT_USER_PUBLIC_KEY_LOCATION:-}" ] \
+    || [ -z "${JWT_ADMIN_PRIVATE_KEY_LOCATION:-}" ] || [ -z "${JWT_ADMIN_PUBLIC_KEY_LOCATION:-}" ]; then
     sh "$here/init-local-keys.sh" || exit 1
 fi
 
