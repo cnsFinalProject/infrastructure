@@ -24,6 +24,10 @@ for pair in "${pairs[@]}"; do
     mig:*) grants="GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES ON \`${schema}\`.* TO '${acct}'@'%';" ;;
     # 모의 은행: 원장(tb_gnlgr_artcl_t)은 넣기만 한다. 고치거나 지우지 못하고, 계좌 · 처리 기록도 지우지 못한다
     # 표는 나중에 Flyway가 만든다. MariaDB는 없는 표에 권한을 줄 때 CREATE가 같이 있어야 받아 주므로, 같이 준 뒤 CREATE만 바로 거둔다(UPDATE만 남는다)
+    # Flyway 실행 전이므로 아직 없는 운영자 표에 CREATE를 임시 부여한 뒤 바로 회수한다.
+    rw:admin_db) grants="GRANT SELECT, INSERT ON admin_db.* TO '${acct}'@'%';
+GRANT UPDATE, DELETE, CREATE ON admin_db.tb_optr_m TO '${acct}'@'%';
+REVOKE CREATE ON admin_db.tb_optr_m FROM '${acct}'@'%';" ;;
     rw:mockbank_*) grants="GRANT SELECT, INSERT ON \`${schema}\`.* TO '${acct}'@'%';
 GRANT UPDATE, CREATE ON \`${schema}\`.tb_bacnt_m TO '${acct}'@'%';
 REVOKE CREATE ON \`${schema}\`.tb_bacnt_m FROM '${acct}'@'%';
