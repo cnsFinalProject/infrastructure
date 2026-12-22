@@ -186,8 +186,9 @@ upsert_env_key() {
     rm -f "$tmp"
 }
 
+# 따옴표 처리는 dev-up.sh의 read_env_setting과 같게 둔다(KEY=""도 빈 값)
 get_env_val() {
-    sed -n "s/^${1}=//p" "$env_file" | tail -n 1 | tr -d '\r'
+    sed -n "s/^${1}=//p" "$env_file" | tail -n 1 | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'
 }
 
 needs_uri_update() {
