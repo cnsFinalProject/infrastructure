@@ -20,10 +20,14 @@
 | document | 8086 | 5010 |
 | open-banking | 8088 | 5011 |
 | gateway | 8080 | 5012 |
+| bank-a | 8091 | 5013 |
+| bank-b | 8092 | 5014 |
+
+`bank-a` · `bank-b`는 저장소 `bank-service` 하나를 프로필만 바꿔(`local,bank-a` · `local,bank-b`) 두 번 띄운 것이다. 빌드는 한 번만 하고, `--skip`에도 이 이름을 쓴다(예: `--skip bank-a,bank-b`).
 
 ## 로컬 키 · Secret 설정
 
-로컬 환경의 JWT 키 경로, 내부 통신 토큰(`SERVICE_TOKEN`), 포트원 시크릿(`PORTONE_API_SECRET`)은 `infrastructure/local`을 단일 기준으로 관리한다.
+로컬 환경의 JWT 키 경로, 내부 통신 토큰(`SERVICE_TOKEN`), 포트원 시크릿(`PORTONE_API_SECRET`), 모의 금융망 키(`MOCK_*`)와 시드 이름(`SEED_NAME_01` ~ `08`)은 `infrastructure/local`을 단일 기준으로 관리한다.
 
 - **변수 이름 · 경로 예시**: [.env.example](.env.example) (Git 추적 대상)
 - **실제 로컬 값**: `infrastructure/local/.env` (`.gitignore` 제외 대상, 팀원 PC마다 달라도 됨)
@@ -42,7 +46,9 @@ docker compose up -d
   - 각 키 쌍이 둘 다 있으면 쌍 일치 여부를 확인한 뒤 **패스** (재시작해도 같은 키 쌍 유지)
   - 개인키만 있고 공개키가 없으면 기존 개인키에서 **누락된 공개키만 생성**
   - 개인키가 없으면 RSA 2048 PKCS#8 개인키(`chmod 600`)와 X.509 공개키를 새로 생성하고, 회원 키와 관리자 키가 서로 다른 키 쌍인지 확인한다.
-  - `.env`가 없으면 `.env.example`을 복사하고, 비어 있는 `JWT_*` 경로 4개(현재 PC 홈 기준 `file:...`)와 `SERVICE_TOKEN` 초기값만 채운다.
+  - `.env`가 없으면 `.env.example`을 복사하고, 비어 있는 `JWT_*` 경로 4개(현재 PC 홈 기준 `file:...`)와 `SERVICE_TOKEN` · 모의 금융망 키 4개의 초기값만 채운다.
+- **시드 이름은 직접 채운다.** `.env`의 `SEED_NAME_01` ~ `SEED_NAME_08`에 본인인증 실명과 글자까지 같게 8칸을 모두 적는다(실명이라 저장소에 올리지 않는다). 빈 칸이 있으면 `dev-up.sh`가 경고하고, DB 표가 비어 있을 때는 `open-banking` · `bank-a` · `bank-b`가 뜨지 않는다. 시드는 표가 비어 있을 때 한 번만 들어가므로 나중에 이름을 고쳐도 이미 들어간 값은 바뀌지 않는다.
+- `MOCK_OPENBANKING_ACCOUNT_ENC_KEY` · `MOCK_OPENBANKING_ACCOUNT_HASH_KEY`는 시드가 들어간 뒤에 바꾸거나 잃어버리면 저장된 등록 계좌번호를 풀거나 찾지 못한다. `--force`도 이 키는 바꾸지 않는다. `.env`를 지웠다면 모의 오픈뱅킹 DB도 다시 만든다.
 - 키 두 쌍을 강제로 새로 교체하고 싶을 때만 `./init-local-keys.sh --force`를 실행한다.
 - Gateway에 커밋되어 있던 기존 `src/main/resources/local/jwt-public.pem`은 테스트에서 사용하지 않았고(`TestTokens`가 런타임 키 생성), 로컬 키 기준을 `infrastructure/local/.env` 하나로 통일하기 위해 제거했다.
 
@@ -65,6 +71,12 @@ docker compose up -d
 | `JWT_ADMIN_PUBLIC_KEY_LOCATION` | `gateway` | 관리자 토큰(`iss=baroborrow-admin`) 검증용 X.509 공개키 경로 (`file:...`) |
 | `SERVICE_TOKEN` | `user`, `contract`, `trade`, `notification`, `admin`, `document`, `open-banking` | `/internal/**` 호출·검증용 공용 로컬 토큰 (`X-Service-Token`) |
 | `PORTONE_API_SECRET`, `PORTONE_STORE_ID` | `user` | `local`·`test` 프로필에서는 쓰이지 않으며, 그 외 프로필로 띄울 때 필요 |
+| `MOCK_OPENBANKING_API_KEY` | `open-banking`, `trade`(`OPENBANKING_API_KEY`라는 이름으로) | trade → 모의 오픈뱅킹 호출 키 (`X-API-Key`) |
+| `MOCK_BANK_API_KEY` | `open-banking`, `bank-a`, `bank-b` | 모의 오픈뱅킹 → 모의 은행 호출 키 (`X-API-Key`) |
+| `MOCK_OPENBANKING_ACCOUNT_ENC_KEY`, `MOCK_OPENBANKING_ACCOUNT_HASH_KEY` | `open-banking` | 등록 계좌번호 암호화 · 지문 키 (base64 32바이트) |
+| `SEED_NAME_01` ~ `SEED_NAME_08` | `open-banking`, `bank-a`, `bank-b` | 시드 이름. 세 곳에 같은 값이 들어간다 |
+| `OPENBANKING_BASE_URL`, `MOCK_BANK_A_URL`, `MOCK_BANK_B_URL`, `SERVER_PORT` | 각각 `trade`, `open-banking`(2개), `bank-a` · `bank-b` | `.env`에 적지 않는다. `dev-up.sh`가 위 포트 표에 맞춰 준다 |
+| `LOCAL_OPENBANK_DB_PORT`, `LOCAL_BANK_DB_PORT` | 각각 `open-banking`, `bank-a` · `bank-b` | Compose DB 포트 변경 시 동기화 |
 | `LOCAL_DB_PASSWORD`, `LOCAL_DB_PORT` | 전체 Java 서비스 | Compose DB 비밀번호·포트 변경 시 동기화 |
 
 ### 3. IntelliJ에서 특정 서비스만 따로 실행할 때
@@ -82,6 +94,10 @@ docker compose up -d
     - `admin local`: `JWT_ADMIN_PRIVATE_KEY_LOCATION`, `SERVICE_TOKEN`
     - `gateway local`: `JWT_USER_PUBLIC_KEY_LOCATION`, `JWT_ADMIN_PUBLIC_KEY_LOCATION`
     - 그 외 내부 HTTP 참여 서비스(`contract` · `trade` · `notification` · `document` · `open-banking`): `SERVICE_TOKEN`
+    - `trade local`에 추가: `OPENBANKING_BASE_URL=http://localhost:8088`, `OPENBANKING_API_KEY`(`MOCK_OPENBANKING_API_KEY`와 같은 값)
+    - `open-banking local`에 추가: `MOCK_OPENBANKING_*` 3개, `MOCK_BANK_API_KEY`, `MOCK_BANK_A_URL=http://localhost:8091`, `MOCK_BANK_B_URL=http://localhost:8092`, `SEED_NAME_01` ~ `08`
+    - bank-service(프로필 `local,bank-a` 또는 `local,bank-b`): `SERVER_PORT`(8091 또는 8092), `MOCK_BANK_API_KEY`, `SEED_NAME_01` ~ `08`
+  - 방법 A로 띄울 때도 `.env`에 없는 `OPENBANKING_*` · `MOCK_BANK_A_URL` · `MOCK_BANK_B_URL` · `SERVER_PORT`는 실행 설정에 직접 넣는다.
 
 ### 4. 후속 작업 연계 기준 (AWS Dev·Prod 주입)
 
