@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# 로컬 전용 RS256 JWT 키 두 쌍(회원용·관리자용, PKCS#8 개인키 · X.509 공개키)과 SERVICE_TOKEN을 초기화한다.
+# 로컬 전용 RS256 JWT 키 두 쌍(회원용·관리자용, PKCS#8 개인키 · X.509 공개키)과 SERVICE_TOKEN · 모의 금융망 키를 초기화한다.
 # - 이미 있으면 덮어쓰지 않고 패스하며, 없는 항목만 생성한다.
 # - docker compose up -d 시 local-init 컨테이너가 자동 실행하며, 직접 실행(./init-local-keys.sh)도 가능하다.
 # 사용법:
@@ -212,8 +212,18 @@ if [ -z "$cur_svc_token" ] || [ "$cur_svc_token" = "local-dev-service-token-chan
     upsert_env_key "SERVICE_TOKEN" "$new_token"
     echo "SERVICE_TOKEN 초기값을 infrastructure/local/.env에 설정했다."
 fi
+# 모의 금융망 키. --force로도 바꾸지 않는다(암호화 · 지문 키가 바뀌면 이미 저장한 등록 계좌번호를 풀거나 찾지 못한다)
+for k in MOCK_OPENBANKING_API_KEY MOCK_BANK_API_KEY MOCK_OPENBANKING_ACCOUNT_ENC_KEY MOCK_OPENBANKING_ACCOUNT_HASH_KEY; do
+    [ -z "$(get_env_val "$k")" ] || continue
+    case "$k" in
+        *_API_KEY) new_key=$(openssl rand -hex 32) ;;
+        *)         new_key=$(openssl rand -base64 32) ;;
+    esac
+    upsert_env_key "$k" "$new_key"
+    echo "$k 초기값을 infrastructure/local/.env에 설정했다."
+done
 if ! grep -q '^PORTONE_API_SECRET=' "$env_file"; then
     printf '\n# 포트원 V2 실연동 시크릿 (user-service 전용 · local/test 외 프로필에서 필요)\nPORTONE_API_SECRET=\nPORTONE_STORE_ID=\n' >> "$env_file"
 fi
 
-echo "완료: infrastructure/local/.env 설정 준비됨 (JWT_PRIVATE_KEY_LOCATION / JWT_USER_PUBLIC_KEY_LOCATION / JWT_ADMIN_PRIVATE_KEY_LOCATION / JWT_ADMIN_PUBLIC_KEY_LOCATION / SERVICE_TOKEN, 원문 미출력)"
+echo "완료: infrastructure/local/.env 설정 준비됨 (JWT_PRIVATE_KEY_LOCATION / JWT_USER_PUBLIC_KEY_LOCATION / JWT_ADMIN_PRIVATE_KEY_LOCATION / JWT_ADMIN_PUBLIC_KEY_LOCATION / SERVICE_TOKEN / 모의 금융망 키 4개, 원문 미출력)"

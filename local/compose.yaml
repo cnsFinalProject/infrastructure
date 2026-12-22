@@ -1,6 +1,6 @@
 name: barobaro-local
 services:
-  # 로컬 회원·관리자 JWT 키 두 쌍(.pem)과 .env의 SERVICE_TOKEN이 없으면 없는 것만 자동 생성하고 종료한다(이미 있으면 패스)
+  # 로컬 회원·관리자 JWT 키 두 쌍(.pem)과 .env의 SERVICE_TOKEN · 모의 금융망 키가 없으면 없는 것만 자동 생성하고 종료한다(이미 있으면 패스)
   local-init:
     image: alpine/openssl:3.5.0
     restart: "no"
