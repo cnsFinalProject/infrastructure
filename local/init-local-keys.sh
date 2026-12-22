@@ -6,6 +6,7 @@
 #   ./init-local-keys.sh                  # 기본 경로(~/.baroborrow/keys)에 없는 항목만 생성
 #   ./init-local-keys.sh --dir <폴더>     # 지정 경로에 생성
 #   ./init-local-keys.sh --force          # 기존 키 두 쌍을 새로 교체하고 .env 경로 갱신
+#   ./init-local-keys.sh --mock-keys      # JWT 키 · SERVICE_TOKEN은 건드리지 않고 .env에 없는 모의 금융망 키만 생성
 set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -17,6 +18,7 @@ else
     key_dir="${BAROBORROW_KEY_DIR:-$HOME/.baroborrow/keys}"
 fi
 force=0
+mock_only=0
 custom_dir=0
 
 while [ $# -gt 0 ]; do
@@ -29,6 +31,10 @@ while [ $# -gt 0 ]; do
             ;;
         --force)
             force=1
+            shift
+            ;;
+        --mock-keys)
+            mock_only=1
             shift
             ;;
         -h|--help)
@@ -123,36 +129,38 @@ ensure_key_pair() {
     fi
 }
 
-mkdir -p "$key_dir"
-chmod 700 "$key_dir" 2>/dev/null || true
+if [ "$mock_only" -eq 0 ]; then
+    mkdir -p "$key_dir"
+    chmod 700 "$key_dir" 2>/dev/null || true
 
-ensure_key_pair "회원" "$user_priv_file" "$user_pub_file"
-ensure_key_pair "관리자" "$admin_priv_file" "$admin_pub_file"
+    ensure_key_pair "회원" "$user_priv_file" "$user_pub_file"
+    ensure_key_pair "관리자" "$admin_priv_file" "$admin_pub_file"
 
-user_pub_norm=$(openssl pkey -pubin -in "$user_pub_file" -pubout 2>/dev/null | tr -d '\r')
-admin_pub_norm=$(openssl pkey -pubin -in "$admin_pub_file" -pubout 2>/dev/null | tr -d '\r')
-if [ -n "$user_pub_norm" ] && [ "$user_pub_norm" = "$admin_pub_norm" ]; then
-    echo "오류: 회원 JWT 키 쌍과 관리자 JWT 키 쌍이 동일하다 ($key_dir)." >&2
-    echo "해결: 서로 다른 키 쌍을 쓰려면 './init-local-keys.sh --force'를 실행한다." >&2
-    exit 1
-fi
+    user_pub_norm=$(openssl pkey -pubin -in "$user_pub_file" -pubout 2>/dev/null | tr -d '\r')
+    admin_pub_norm=$(openssl pkey -pubin -in "$admin_pub_file" -pubout 2>/dev/null | tr -d '\r')
+    if [ -n "$user_pub_norm" ] && [ "$user_pub_norm" = "$admin_pub_norm" ]; then
+        echo "오류: 회원 JWT 키 쌍과 관리자 JWT 키 쌍이 동일하다 ($key_dir)." >&2
+        echo "해결: 서로 다른 키 쌍을 쓰려면 './init-local-keys.sh --force'를 실행한다." >&2
+        exit 1
+    fi
 
-if [ "$in_docker" = "1" ] && [ "$custom_dir" -eq 0 ] && [ -n "${HOST_HOME:-}" ]; then
-    host_base=$(printf '%s' "$HOST_HOME" | tr '\\' '/' | sed 's:/*$::')
-    user_priv_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-private.pem")
-    user_pub_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-public.pem")
-    admin_priv_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-admin-private.pem")
-    admin_pub_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-admin-public.pem")
-elif command -v cygpath >/dev/null 2>&1; then
-    user_priv_uri=$(to_spring_uri "$(cygpath -m "$user_priv_file")")
-    user_pub_uri=$(to_spring_uri "$(cygpath -m "$user_pub_file")")
-    admin_priv_uri=$(to_spring_uri "$(cygpath -m "$admin_priv_file")")
-    admin_pub_uri=$(to_spring_uri "$(cygpath -m "$admin_pub_file")")
-else
-    user_priv_uri=$(to_spring_uri "$user_priv_file")
-    user_pub_uri=$(to_spring_uri "$user_pub_file")
-    admin_priv_uri=$(to_spring_uri "$admin_priv_file")
-    admin_pub_uri=$(to_spring_uri "$admin_pub_file")
+    if [ "$in_docker" = "1" ] && [ "$custom_dir" -eq 0 ] && [ -n "${HOST_HOME:-}" ]; then
+        host_base=$(printf '%s' "$HOST_HOME" | tr '\\' '/' | sed 's:/*$::')
+        user_priv_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-private.pem")
+        user_pub_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-public.pem")
+        admin_priv_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-admin-private.pem")
+        admin_pub_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-admin-public.pem")
+    elif command -v cygpath >/dev/null 2>&1; then
+        user_priv_uri=$(to_spring_uri "$(cygpath -m "$user_priv_file")")
+        user_pub_uri=$(to_spring_uri "$(cygpath -m "$user_pub_file")")
+        admin_priv_uri=$(to_spring_uri "$(cygpath -m "$admin_priv_file")")
+        admin_pub_uri=$(to_spring_uri "$(cygpath -m "$admin_pub_file")")
+    else
+        user_priv_uri=$(to_spring_uri "$user_priv_file")
+        user_pub_uri=$(to_spring_uri "$user_pub_file")
+        admin_priv_uri=$(to_spring_uri "$admin_priv_file")
+        admin_pub_uri=$(to_spring_uri "$admin_pub_file")
+    fi
 fi
 
 env_file="$here/.env"
@@ -189,6 +197,18 @@ needs_uri_update() {
     esac
 }
 
+# 모의 금융망 키. --force로도 바꾸지 않는다(암호화 · 지문 키가 바뀌면 이미 저장한 등록 계좌번호를 풀거나 찾지 못한다)
+for k in MOCK_OPENBANKING_API_KEY MOCK_BANK_API_KEY MOCK_OPENBANKING_ACCOUNT_ENC_KEY MOCK_OPENBANKING_ACCOUNT_HASH_KEY; do
+    [ -z "$(get_env_val "$k")" ] || continue
+    case "$k" in
+        *_API_KEY) new_key=$(openssl rand -hex 32) ;;
+        *)         new_key=$(openssl rand -base64 32) ;;
+    esac
+    upsert_env_key "$k" "$new_key"
+    echo "$k 초기값을 infrastructure/local/.env에 설정했다."
+done
+[ "$mock_only" -eq 0 ] || exit 0
+
 cur_user_priv=$(get_env_val "JWT_PRIVATE_KEY_LOCATION")
 cur_user_pub=$(get_env_val "JWT_USER_PUBLIC_KEY_LOCATION")
 cur_admin_priv=$(get_env_val "JWT_ADMIN_PRIVATE_KEY_LOCATION")
@@ -212,16 +232,6 @@ if [ -z "$cur_svc_token" ] || [ "$cur_svc_token" = "local-dev-service-token-chan
     upsert_env_key "SERVICE_TOKEN" "$new_token"
     echo "SERVICE_TOKEN 초기값을 infrastructure/local/.env에 설정했다."
 fi
-# 모의 금융망 키. --force로도 바꾸지 않는다(암호화 · 지문 키가 바뀌면 이미 저장한 등록 계좌번호를 풀거나 찾지 못한다)
-for k in MOCK_OPENBANKING_API_KEY MOCK_BANK_API_KEY MOCK_OPENBANKING_ACCOUNT_ENC_KEY MOCK_OPENBANKING_ACCOUNT_HASH_KEY; do
-    [ -z "$(get_env_val "$k")" ] || continue
-    case "$k" in
-        *_API_KEY) new_key=$(openssl rand -hex 32) ;;
-        *)         new_key=$(openssl rand -base64 32) ;;
-    esac
-    upsert_env_key "$k" "$new_key"
-    echo "$k 초기값을 infrastructure/local/.env에 설정했다."
-done
 if ! grep -q '^PORTONE_API_SECRET=' "$env_file"; then
     printf '\n# 포트원 V2 실연동 시크릿 (user-service 전용 · local/test 외 프로필에서 필요)\nPORTONE_API_SECRET=\nPORTONE_STORE_ID=\n' >> "$env_file"
 fi
