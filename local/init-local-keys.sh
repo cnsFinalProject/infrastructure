@@ -1,11 +1,11 @@
 #!/usr/bin/env sh
-# 로컬 전용 RS256 JWT 키 쌍(PKCS#8 개인키 · X.509 공개키)과 SERVICE_TOKEN을 초기화한다.
+# 로컬 전용 RS256 JWT 키 두 쌍(회원용·관리자용, PKCS#8 개인키 · X.509 공개키)과 SERVICE_TOKEN을 초기화한다.
 # - 이미 있으면 덮어쓰지 않고 패스하며, 없는 항목만 생성한다.
 # - docker compose up -d 시 local-init 컨테이너가 자동 실행하며, 직접 실행(./init-local-keys.sh)도 가능하다.
 # 사용법:
 #   ./init-local-keys.sh                  # 기본 경로(~/.baroborrow/keys)에 없는 항목만 생성
 #   ./init-local-keys.sh --dir <폴더>     # 지정 경로에 생성
-#   ./init-local-keys.sh --force          # 기존 키 쌍을 새로 교체하고 .env 경로 갱신
+#   ./init-local-keys.sh --force          # 기존 키 두 쌍을 새로 교체하고 .env 경로 갱신
 set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -51,8 +51,10 @@ case "$key_dir" in
     "~"*) key_dir="${HOME}${key_dir#\~}" ;;
 esac
 
-priv_file="$key_dir/jwt-private.pem"
-pub_file="$key_dir/jwt-public.pem"
+user_priv_file="$key_dir/jwt-private.pem"
+user_pub_file="$key_dir/jwt-public.pem"
+admin_priv_file="$key_dir/jwt-admin-private.pem"
+admin_pub_file="$key_dir/jwt-admin-public.pem"
 
 to_spring_uri() {
     norm=$(printf '%s' "$1" | tr '\\' '/')
@@ -74,15 +76,17 @@ run_openssl() {
 }
 
 verify_key_pair() {
+    p_priv=$1
+    p_pub=$2
     err_file=$(mktemp)
-    if ! derived=$(openssl pkey -in "$priv_file" -pubout 2>"$err_file" | tr -d '\r'); then
-        echo "오류: 기존 개인키 PEM을 읽지 못했다 ($priv_file)." >&2
+    if ! derived=$(openssl pkey -in "$p_priv" -pubout 2>"$err_file" | tr -d '\r'); then
+        echo "오류: 기존 개인키 PEM을 읽지 못했다 ($p_priv)." >&2
         cat "$err_file" >&2
         rm -f "$err_file"
         return 1
     fi
-    if ! existing=$(openssl pkey -pubin -in "$pub_file" -pubout 2>"$err_file" | tr -d '\r'); then
-        echo "오류: 기존 공개키 PEM을 읽지 못했다 ($pub_file)." >&2
+    if ! existing=$(openssl pkey -pubin -in "$p_pub" -pubout 2>"$err_file" | tr -d '\r'); then
+        echo "오류: 기존 공개키 PEM을 읽지 못했다 ($p_pub)." >&2
         cat "$err_file" >&2
         rm -f "$err_file"
         return 1
@@ -91,42 +95,64 @@ verify_key_pair() {
     [ -n "$derived" ] && [ "$derived" = "$existing" ]
 }
 
+ensure_key_pair() {
+    label=$1
+    p_priv=$2
+    p_pub=$3
+    if [ "$force" -eq 1 ]; then
+        run_openssl openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$p_priv"
+        chmod 600 "$p_priv" 2>/dev/null || true
+        run_openssl openssl pkey -in "$p_priv" -pubout -out "$p_pub"
+        echo "로컬 ${label} JWT 키 쌍을 새로 생성했다(--force): $key_dir"
+    elif [ -f "$p_priv" ] && [ -f "$p_pub" ]; then
+        if verify_key_pair "$p_priv" "$p_pub"; then
+            echo "기존 로컬 ${label} JWT 키 쌍이 있어 패스한다: $key_dir"
+        else
+            echo "오류: 기존 ${label} 개인키와 공개키가 서로 맞지 않는다 ($key_dir)." >&2
+            echo "해결: 키를 새로 만들려면 './init-local-keys.sh --force'를 실행한다." >&2
+            exit 1
+        fi
+    elif [ -f "$p_priv" ] && [ ! -f "$p_pub" ]; then
+        run_openssl openssl pkey -in "$p_priv" -pubout -out "$p_pub"
+        echo "기존 ${label} 개인키에서 누락된 공개키만 생성했다: $p_pub"
+    else
+        run_openssl openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$p_priv"
+        chmod 600 "$p_priv" 2>/dev/null || true
+        run_openssl openssl pkey -in "$p_priv" -pubout -out "$p_pub"
+        echo "로컬 ${label} JWT 키 쌍을 생성했다: $key_dir"
+    fi
+}
+
 mkdir -p "$key_dir"
 chmod 700 "$key_dir" 2>/dev/null || true
 
-if [ "$force" -eq 1 ]; then
-    run_openssl openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$priv_file"
-    chmod 600 "$priv_file" 2>/dev/null || true
-    run_openssl openssl pkey -in "$priv_file" -pubout -out "$pub_file"
-    echo "로컬 JWT 키 쌍을 새로 생성했다(--force): $key_dir"
-elif [ -f "$priv_file" ] && [ -f "$pub_file" ]; then
-    if verify_key_pair; then
-        echo "기존 로컬 JWT 키 쌍이 있어 패스한다: $key_dir"
-    else
-        echo "오류: 기존 개인키와 공개키가 서로 맞지 않는다 ($key_dir)." >&2
-        echo "해결: 키를 새로 만들려면 './init-local-keys.sh --force'를 실행한다." >&2
-        exit 1
-    fi
-elif [ -f "$priv_file" ] && [ ! -f "$pub_file" ]; then
-    run_openssl openssl pkey -in "$priv_file" -pubout -out "$pub_file"
-    echo "기존 개인키에서 누락된 공개키만 생성했다: $pub_file"
-else
-    run_openssl openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$priv_file"
-    chmod 600 "$priv_file" 2>/dev/null || true
-    run_openssl openssl pkey -in "$priv_file" -pubout -out "$pub_file"
-    echo "로컬 JWT 키 쌍을 생성했다: $key_dir"
+ensure_key_pair "회원" "$user_priv_file" "$user_pub_file"
+ensure_key_pair "관리자" "$admin_priv_file" "$admin_pub_file"
+
+user_pub_norm=$(openssl pkey -pubin -in "$user_pub_file" -pubout 2>/dev/null | tr -d '\r')
+admin_pub_norm=$(openssl pkey -pubin -in "$admin_pub_file" -pubout 2>/dev/null | tr -d '\r')
+if [ -n "$user_pub_norm" ] && [ "$user_pub_norm" = "$admin_pub_norm" ]; then
+    echo "오류: 회원 JWT 키 쌍과 관리자 JWT 키 쌍이 동일하다 ($key_dir)." >&2
+    echo "해결: 서로 다른 키 쌍을 쓰려면 './init-local-keys.sh --force'를 실행한다." >&2
+    exit 1
 fi
 
 if [ "$in_docker" = "1" ] && [ "$custom_dir" -eq 0 ] && [ -n "${HOST_HOME:-}" ]; then
     host_base=$(printf '%s' "$HOST_HOME" | tr '\\' '/' | sed 's:/*$::')
-    priv_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-private.pem")
-    pub_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-public.pem")
+    user_priv_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-private.pem")
+    user_pub_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-public.pem")
+    admin_priv_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-admin-private.pem")
+    admin_pub_uri=$(to_spring_uri "$host_base/.baroborrow/keys/jwt-admin-public.pem")
 elif command -v cygpath >/dev/null 2>&1; then
-    priv_uri=$(to_spring_uri "$(cygpath -m "$priv_file")")
-    pub_uri=$(to_spring_uri "$(cygpath -m "$pub_file")")
+    user_priv_uri=$(to_spring_uri "$(cygpath -m "$user_priv_file")")
+    user_pub_uri=$(to_spring_uri "$(cygpath -m "$user_pub_file")")
+    admin_priv_uri=$(to_spring_uri "$(cygpath -m "$admin_priv_file")")
+    admin_pub_uri=$(to_spring_uri "$(cygpath -m "$admin_pub_file")")
 else
-    priv_uri=$(to_spring_uri "$priv_file")
-    pub_uri=$(to_spring_uri "$pub_file")
+    user_priv_uri=$(to_spring_uri "$user_priv_file")
+    user_pub_uri=$(to_spring_uri "$user_pub_file")
+    admin_priv_uri=$(to_spring_uri "$admin_priv_file")
+    admin_pub_uri=$(to_spring_uri "$admin_pub_file")
 fi
 
 env_file="$here/.env"
@@ -156,24 +182,30 @@ get_env_val() {
     sed -n "s/^${1}=//p" "$env_file" | tail -n 1 | tr -d '\r'
 }
 
-cur_priv=$(get_env_val "JWT_PRIVATE_KEY_LOCATION")
-cur_pub=$(get_env_val "JWT_USER_PUBLIC_KEY_LOCATION")
+needs_uri_update() {
+    case "$1" in
+        ""|*"<내계정>"*|*'${user.home}'*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+cur_user_priv=$(get_env_val "JWT_PRIVATE_KEY_LOCATION")
+cur_user_pub=$(get_env_val "JWT_USER_PUBLIC_KEY_LOCATION")
+cur_admin_priv=$(get_env_val "JWT_ADMIN_PRIVATE_KEY_LOCATION")
+cur_admin_pub=$(get_env_val "JWT_ADMIN_PUBLIC_KEY_LOCATION")
 cur_svc_token=$(get_env_val "SERVICE_TOKEN")
 
-need_priv_update=0
-case "$cur_priv" in
-    ""|*"<내계정>"*|*'${user.home}'*) need_priv_update=1 ;;
-esac
-need_pub_update=0
-case "$cur_pub" in
-    ""|*"<내계정>"*|*'${user.home}'*) need_pub_update=1 ;;
-esac
-
-if [ "$force" -eq 1 ] || [ "$need_priv_update" -eq 1 ]; then
-    upsert_env_key "JWT_PRIVATE_KEY_LOCATION" "$priv_uri"
+if [ "$force" -eq 1 ] || needs_uri_update "$cur_user_priv"; then
+    upsert_env_key "JWT_PRIVATE_KEY_LOCATION" "$user_priv_uri"
 fi
-if [ "$force" -eq 1 ] || [ "$need_pub_update" -eq 1 ]; then
-    upsert_env_key "JWT_USER_PUBLIC_KEY_LOCATION" "$pub_uri"
+if [ "$force" -eq 1 ] || needs_uri_update "$cur_user_pub"; then
+    upsert_env_key "JWT_USER_PUBLIC_KEY_LOCATION" "$user_pub_uri"
+fi
+if [ "$force" -eq 1 ] || needs_uri_update "$cur_admin_priv"; then
+    upsert_env_key "JWT_ADMIN_PRIVATE_KEY_LOCATION" "$admin_priv_uri"
+fi
+if [ "$force" -eq 1 ] || needs_uri_update "$cur_admin_pub"; then
+    upsert_env_key "JWT_ADMIN_PUBLIC_KEY_LOCATION" "$admin_pub_uri"
 fi
 if [ -z "$cur_svc_token" ] || [ "$cur_svc_token" = "local-dev-service-token-change-me" ]; then
     new_token=$(openssl rand -hex 32)
@@ -184,4 +216,4 @@ if ! grep -q '^PORTONE_API_SECRET=' "$env_file"; then
     printf '\n# 포트원 V2 실연동 시크릿 (user-service 전용 · local/test 외 프로필에서 필요)\nPORTONE_API_SECRET=\nPORTONE_STORE_ID=\n' >> "$env_file"
 fi
 
-echo "완료: infrastructure/local/.env 설정 준비됨 (JWT_PRIVATE_KEY_LOCATION / JWT_USER_PUBLIC_KEY_LOCATION / SERVICE_TOKEN, 원문 미출력)"
+echo "완료: infrastructure/local/.env 설정 준비됨 (JWT_PRIVATE_KEY_LOCATION / JWT_USER_PUBLIC_KEY_LOCATION / JWT_ADMIN_PRIVATE_KEY_LOCATION / JWT_ADMIN_PUBLIC_KEY_LOCATION / SERVICE_TOKEN, 원문 미출력)"
