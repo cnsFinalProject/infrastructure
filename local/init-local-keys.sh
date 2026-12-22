@@ -169,21 +169,23 @@ if [ ! -f "$env_file" ]; then
     echo ".env.example을 복사해 infrastructure/local/.env를 만들었다."
 fi
 
+# 같은 폴더의 임시 파일에 다 쓴 뒤 mv로 바꾼다. 중간에 끊겨도 기존 .env의 키가 남는다
+tmp=
+trap 'rm -f "$tmp"' EXIT
 upsert_env_key() {
     k=$1
     v=$2
-    tmp=$(mktemp)
+    tmp=$(mktemp "$here/.env.XXXXXX")
+    cp -p "$env_file" "$tmp" # 권한 · 소유자를 그대로 잇는다
     if grep -q "^${k}=" "$env_file"; then
         awk -v key="$k" -v val="$v" '
             index($0, key "=") == 1 { print key "=" val; next }
             { print }
         ' "$env_file" > "$tmp"
     else
-        cat "$env_file" > "$tmp"
         printf '\n%s=%s\n' "$k" "$v" >> "$tmp"
     fi
-    cat "$tmp" > "$env_file"
-    rm -f "$tmp"
+    mv -f "$tmp" "$env_file"
 }
 
 # 따옴표 처리는 dev-up.sh의 read_env_setting과 같게 둔다(KEY=""도 빈 값)
