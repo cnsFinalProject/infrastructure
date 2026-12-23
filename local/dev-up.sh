@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 로컬 통합 실행: Compose(DB · Valkey · Kafka)를 띄우고 서비스 7개와 gateway를 jar로 띄운다. Windows는 Git Bash, 맥은 터미널에서 실행
+# 로컬 통합 실행: Compose(DB · Valkey · Kafka)를 띄우고 서비스 7개, 모의 은행 A · B, gateway를 jar로 띄운다. Windows는 Git Bash, 맥은 터미널에서 실행
 #   ./dev-up.sh                 전부 띄운다
 #   ./dev-up.sh --skip user     user만 빼고 띄운다(여러 개는 쉼표). 뺀 서비스는 IntelliJ에서 '<이름> local'로 실행
 #   ./dev-up.sh --logs          띄운 서비스마다 로그 창을 하나씩 연다
@@ -27,7 +27,8 @@ while [ $# -gt 0 ]; do
 done
 
 # 이름:앱 포트:디버그 포트. 앱 포트는 그 서비스 application-local.yaml의 server.port와 같아야 한다
-apps="user:8089:5005 contract:8082:5006 trade:8083:5007 notification:8084:5008 admin:8085:5009 document:8086:5010 open-banking:8088:5011 gateway:8080:5012"
+# bank-a · bank-b는 bank-service 하나를 프로필만 바꿔 두 번 띄운다. server.port가 없어 여기 적은 포트를 SERVER_PORT로 준다
+apps="user:8089:5005 contract:8082:5006 trade:8083:5007 notification:8084:5008 admin:8085:5009 document:8086:5010 open-banking:8088:5011 gateway:8080:5012 bank-a:8091:5013 bank-b:8092:5014"
 for s in ${skip//,/ }; do
     case " $apps" in *" $s:"*) ;; *) echo "모르는 이름: $s"; exit 1 ;; esac
 done
@@ -79,15 +80,19 @@ fs_path_to_spring_uri() {
     fi
 }
 
-# 쉘 환경 변수로 키 경로를 모두 따로 지정한 경우만 빼고 init-local-keys.sh를 실행한다.
+# init-local-keys.sh를 실행한다. 쉘 환경 변수로 JWT 키 경로를 모두 따로 지정했으면 모의 금융망 키만 확인한다.
 # cp .env.example .env 직후(예시 값 <내계정> 포함)에도 없는 키·토큰을 자동 초기화하며, 이미 설정된 키와 토큰은 유지된다.
 if [ -z "${JWT_PRIVATE_KEY_LOCATION:-}" ] || [ -z "${JWT_USER_PUBLIC_KEY_LOCATION:-}" ] \
     || [ -z "${JWT_ADMIN_PRIVATE_KEY_LOCATION:-}" ] || [ -z "${JWT_ADMIN_PUBLIC_KEY_LOCATION:-}" ]; then
     sh "$here/init-local-keys.sh" || exit 1
+else
+    sh "$here/init-local-keys.sh" --mock-keys || exit 1
 fi
 
 local_db_pw=$(read_env_setting LOCAL_DB_PASSWORD)
 local_db_port=$(read_env_setting LOCAL_DB_PORT)
+local_openbank_db_port=$(read_env_setting LOCAL_OPENBANK_DB_PORT)
+local_bank_db_port=$(read_env_setting LOCAL_BANK_DB_PORT)
 jwt_priv_raw=$(read_env_setting JWT_PRIVATE_KEY_LOCATION)
 jwt_pub_raw=$(read_env_setting JWT_USER_PUBLIC_KEY_LOCATION)
 jwt_admin_priv_raw=$(read_env_setting JWT_ADMIN_PRIVATE_KEY_LOCATION)
@@ -95,6 +100,17 @@ jwt_admin_pub_raw=$(read_env_setting JWT_ADMIN_PUBLIC_KEY_LOCATION)
 service_token=$(read_env_setting SERVICE_TOKEN)
 portone_secret=$(read_env_setting PORTONE_API_SECRET)
 portone_store_id=$(read_env_setting PORTONE_STORE_ID)
+openbanking_api_key=$(read_env_setting MOCK_OPENBANKING_API_KEY)
+openbanking_enc_key=$(read_env_setting MOCK_OPENBANKING_ACCOUNT_ENC_KEY)
+openbanking_hash_key=$(read_env_setting MOCK_OPENBANKING_ACCOUNT_HASH_KEY)
+bank_api_key=$(read_env_setting MOCK_BANK_API_KEY)
+# 시드 이름은 실명이라 값을 화면에 찍지 않는다. 빈 칸은 이름만 모아 아래에서 알린다
+seed_env=()
+seed_missing=
+for n in 01 02 03 04 05 06 07 08; do
+    v=$(read_env_setting "SEED_NAME_$n")
+    if [ -n "$v" ]; then seed_env+=("SEED_NAME_$n=$v"); else seed_missing="$seed_missing SEED_NAME_$n"; fi
+done
 
 jwt_priv_uri=
 jwt_pub_uri=
@@ -199,6 +215,11 @@ if [ -z "$service_token" ] || [ "$service_token" = "local-dev-service-token-chan
     echo "안내: SERVICE_TOKEN이 비어 있거나 예시 값이다. 내부 API(/internal/**)를 검증하려면 infrastructure/local/.env의 SERVICE_TOKEN을 설정하거나 './init-local-keys.sh'를 실행한다."
 fi
 
+if [ -n "$seed_missing" ]; then
+    echo "경고: 시드 이름이 비어 있다:$seed_missing"
+    echo "      DB 표가 비어 있으면 open-banking · bank-a · bank-b가 뜨지 않는다. infrastructure/local/.env에 8칸을 모두 채운다."
+fi
+
 # jar는 Java 21로 빌드된다. JAVA_HOME이 21 미만이면 IntelliJ 등이 받아 둔 JDK에서 21 이상을 찾는다
 jdk=
 for h in "$JAVA_HOME" ~/.jdks/* ~/Library/Java/JavaVirtualMachines/*/Contents/Home /Library/Java/JavaVirtualMachines/*/Contents/Home; do
@@ -212,6 +233,7 @@ export JAVA_HOME=$jdk
 docker compose up -d --wait mariadb mariadb-openbank mariadb-bank postgres-ai valkey broker || { echo 'Compose를 띄우지 못했다. docker compose ps로 상태를 본다'; exit 1; }
 mkdir -p logs
 started=
+built=
 # 서비스마다 프로세스 그룹을 따로 만든다. dev-down은 그룹째 끄고, 이 창을 닫아도 서비스는 꺼지지 않는다
 set -m
 
@@ -220,11 +242,17 @@ for a in $apps; do
     case $skip in *",$name,"*) echo "$name 건너뜀(--skip)"; continue ;; esac
     # IntelliJ 등에서 이미 띄운 서비스는 그대로 둔다. 응답 코드와 상관없이 연결되면 떠 있는 것
     if curl -s -o /dev/null -m 2 "http://localhost:$port"; then echo "$name 건너뜀(포트 $port 사용 중)"; continue; fi
-    repo="$root/$name-service"
+    repo="$root/$name-service" profiles=local
+    case $name in bank-*) repo="$root/bank-service" profiles="local,$name" ;; esac
     [ -d "$repo" ] || { echo "$repo 없음 - 건너뜀"; continue; }
 
-    echo "$name 빌드"
-    (cd "$repo" && ./gradlew bootJar -q) || { echo "$name 빌드 실패 - 건너뜀"; continue; }
+    # bank-a에서 빌드했으면 bank-b는 같은 jar를 쓴다
+    if [ "$repo" != "$built" ]; then
+        echo "$name 빌드"
+        # gradlew에 실행 권한이 없는 저장소가 있어 sh로 실행한다
+        (cd "$repo" && sh ./gradlew bootJar -q) || { echo "$name 빌드 실패 - 건너뜀"; continue; }
+        built=$repo
+    fi
 
     # 서비스별 최소 권한 환경 변수 구성(불필요한 키·시크릿이 다른 서비스로 전달되지 않게 차단)
     svc_env=()
@@ -245,7 +273,29 @@ for a in $apps; do
             svc_env+=("JWT_USER_PUBLIC_KEY_LOCATION=$jwt_pub_uri")
             svc_env+=("JWT_ADMIN_PUBLIC_KEY_LOCATION=$jwt_admin_pub_uri")
             ;;
-        contract|trade|notification|document|open-banking)
+        trade)
+            [ -n "$service_token" ] && svc_env+=("SERVICE_TOKEN=$service_token")
+            svc_env+=("OPENBANKING_BASE_URL=http://localhost:8088")
+            # 보내는 쪽(trade)과 받는 쪽(open-banking)은 변수 이름만 다르고 값은 같다
+            [ -n "$openbanking_api_key" ] && svc_env+=("OPENBANKING_API_KEY=$openbanking_api_key")
+            ;;
+        open-banking)
+            [ -n "$service_token" ] && svc_env+=("SERVICE_TOKEN=$service_token")
+            [ -n "$local_openbank_db_port" ] && svc_env+=("LOCAL_OPENBANK_DB_PORT=$local_openbank_db_port")
+            [ -n "$openbanking_api_key" ] && svc_env+=("MOCK_OPENBANKING_API_KEY=$openbanking_api_key")
+            [ -n "$openbanking_enc_key" ] && svc_env+=("MOCK_OPENBANKING_ACCOUNT_ENC_KEY=$openbanking_enc_key")
+            [ -n "$openbanking_hash_key" ] && svc_env+=("MOCK_OPENBANKING_ACCOUNT_HASH_KEY=$openbanking_hash_key")
+            [ -n "$bank_api_key" ] && svc_env+=("MOCK_BANK_API_KEY=$bank_api_key")
+            svc_env+=("MOCK_BANK_A_URL=http://localhost:8091" "MOCK_BANK_B_URL=http://localhost:8092")
+            svc_env+=("${seed_env[@]}")
+            ;;
+        bank-a|bank-b)
+            svc_env+=("SERVER_PORT=$port")
+            [ -n "$local_bank_db_port" ] && svc_env+=("LOCAL_BANK_DB_PORT=$local_bank_db_port")
+            [ -n "$bank_api_key" ] && svc_env+=("MOCK_BANK_API_KEY=$bank_api_key")
+            svc_env+=("${seed_env[@]}")
+            ;;
+        contract|notification|document)
             [ -n "$service_token" ] && svc_env+=("SERVICE_TOKEN=$service_token")
             ;;
     esac
@@ -260,9 +310,22 @@ for a in $apps; do
         -u SERVICE_TOKEN \
         -u PORTONE_API_SECRET \
         -u PORTONE_STORE_ID \
+        -u SERVER_PORT \
+        -u LOCAL_OPENBANK_DB_PORT \
+        -u LOCAL_BANK_DB_PORT \
+        -u OPENBANKING_BASE_URL \
+        -u OPENBANKING_API_KEY \
+        -u MOCK_OPENBANKING_API_KEY \
+        -u MOCK_OPENBANKING_ACCOUNT_ENC_KEY \
+        -u MOCK_OPENBANKING_ACCOUNT_HASH_KEY \
+        -u MOCK_BANK_API_KEY \
+        -u MOCK_BANK_A_URL \
+        -u MOCK_BANK_B_URL \
+        -u SEED_NAME_01 -u SEED_NAME_02 -u SEED_NAME_03 -u SEED_NAME_04 \
+        -u SEED_NAME_05 -u SEED_NAME_06 -u SEED_NAME_07 -u SEED_NAME_08 \
         "${svc_env[@]}" \
         "$jdk/bin/java" "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:$debug" \
-        -jar build/libs/app.jar --spring.profiles.active=local < /dev/null > "$here/logs/$name.log" 2> "$here/logs/$name.err.log") &
+        -jar build/libs/app.jar "--spring.profiles.active=$profiles" < /dev/null > "$here/logs/$name.log" 2> "$here/logs/$name.err.log") &
     echo "$name $!" >> logs/pids
     started="$started $name:$port:$debug:$!"
 
