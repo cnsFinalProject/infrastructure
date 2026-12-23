@@ -46,7 +46,10 @@ docker compose up -d
   - 각 키 쌍이 둘 다 있으면 쌍 일치 여부를 확인한 뒤 **패스** (재시작해도 같은 키 쌍 유지)
   - 개인키만 있고 공개키가 없으면 기존 개인키에서 **누락된 공개키만 생성**
   - 개인키가 없으면 RSA 2048 PKCS#8 개인키(`chmod 600`)와 X.509 공개키를 새로 생성하고, 회원 키와 관리자 키가 서로 다른 키 쌍인지 확인한다.
-  - `.env`가 없으면 `.env.example`을 복사하고, 비어 있는 `JWT_*` 경로 4개(현재 PC 홈 기준 `file:...`)와 `SERVICE_TOKEN` · 모의 금융망 키 4개의 초기값만 채운다.
+  - `.env`가 없으면 `.env.example`을 복사하고, 비어 있는 `JWT_*` 경로 4개(현재 PC OS 홈 기준 `file:...`)와 `SERVICE_TOKEN` · 모의 금융망 키 4개의 초기값만 채운다.
+    - macOS 예: `file:/Users/<계정>/.baroborrow/keys/jwt-public.pem`
+    - Windows 예: `file:///C:/Users/<계정>/.baroborrow/keys/jwt-public.pem`
+    - `.env`는 Git 제외 파일이라 팀원마다 본인 PC 경로가 기록되며 서로 충돌하지 않는다.
 - **시드 이름은 직접 채운다.** `.env`의 `SEED_NAME_01` ~ `SEED_NAME_08`에 본인인증 실명과 글자까지 같게 8칸을 모두 적는다(실명이라 저장소에 올리지 않는다). 빈 칸이 있으면 `dev-up.sh`가 경고하고, DB 표가 비어 있을 때는 `open-banking` · `bank-a` · `bank-b`가 뜨지 않는다. 시드는 표가 비어 있을 때 한 번만 들어가므로 나중에 이름을 고쳐도 이미 들어간 값은 바뀌지 않는다.
 - `MOCK_OPENBANKING_ACCOUNT_ENC_KEY` · `MOCK_OPENBANKING_ACCOUNT_HASH_KEY`는 시드가 들어간 뒤에 바꾸거나 잃어버리면 저장된 등록 계좌번호를 풀거나 찾지 못한다. `--force`도 이 키는 바꾸지 않는다. `.env`를 지웠다면 모의 오픈뱅킹 DB도 다시 만든다.
 - 키 두 쌍을 강제로 새로 교체하고 싶을 때만 `./init-local-keys.sh --force`를 실행한다.
@@ -83,11 +86,18 @@ docker compose up -d
 
 작업 중인 서비스만 `--skip`으로 빼고 IntelliJ에서 `<서비스> local` 실행 설정으로 띄울 때도 `infrastructure/local/.env`의 같은 값을 사용한다.
 
-- **방법 A (`EnvFile` 플러그인 사용, 권장)**
+- **기본 폴더 배치 자동 로드 (별도 설정 불필요)**
+  - `gateway` · `user` · `admin` · `contract` · `trade` · `document` · `notification` 서비스의 `application-local.yaml`은 아래 두 배치의 `.env`를 `spring.config.import`로 자동 로드한다.
+    - 같은 상위 폴더 배치: `../infrastructure/local/.env` (예: `workspace/infrastructure` + `workspace/gateway-service`)
+    - 하위 서비스 묶음 배치: `../../infrastructure/local/.env` (예: `workspace/infrastructure` + `workspace/baro_service/gateway-service`)
+- **경로·초기화 문제가 생길 때 (자주 겪는 2가지 예외)**
+  - **1) `docker compose up -d`를 한 번도 실행하지 않고 서비스를 먼저 켠 경우**: `infrastructure/local/.env`가 아직 없어 `JWT_*_KEY_LOCATION` 미설정 오류가 발생한다. `infrastructure/local`에서 `docker compose up -d`(또는 `./init-local-keys.sh`)를 1회 먼저 실행한 뒤 서비스를 다시 켠다.
+  - **2) 폴더 배치가 위 2가지와 다른 경우** (예: `~/a/infrastructure`와 `~/b/gateway-service`): 아래 **방법 A(`EnvFile`)**로 `infrastructure/local/.env`를 직접 지정하거나, `./dev-up.sh --root <서비스 상위 폴더>`로 실행한다.
+
+- **방법 A (`EnvFile` 플러그인 사용, 폴더 배치가 다를 때 권장)**
   1. IntelliJ Marketplace에서 `EnvFile` 플러그인 설치
   2. 실행 설정(`user local`, `gateway local` 등) → `EnvFile` 탭 → `Enable EnvFile` 체크 → `+`로 `infrastructure/local/.env` 추가
   3. 서비스 코드에 필요 없는 변수가 있더라도 각 서비스는 자기 설정에 선언된 변수만 읽는다(`PORTONE_API_SECRET`은 `local`·`test` 외 프로필로 띄울 때만 필요).
-  - `gateway-service`는 `application-local.yaml`의 `spring.config.import`가 기본 배치(`../infrastructure/local/.env`)를 자동 로드하므로, 기본 폴더 배치에서는 별도 설정 없이도 동작한다.
 - **방법 B (플러그인 없이 Run Configuration 환경 변수에 직접 입력)**
   - 실행 설정 → `Environment variables`에 `infrastructure/local/.env`에서 해당 서비스에 필요한 항목만 복사해 넣는다.
     - `user local`: `JWT_PRIVATE_KEY_LOCATION`, `SERVICE_TOKEN` (`local`·`test` 외 프로필 실행 시 `PORTONE_API_SECRET`, `PORTONE_STORE_ID` 추가)
