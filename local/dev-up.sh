@@ -220,9 +220,14 @@ if [ -n "$seed_missing" ]; then
     echo "      DB 표가 비어 있으면 open-banking · bank-a · bank-b가 뜨지 않는다. infrastructure/local/.env에 8칸을 모두 채운다."
 fi
 
-# jar는 Java 21로 빌드된다. JAVA_HOME이 21 미만이면 IntelliJ 등이 받아 둔 JDK에서 21 이상을 찾는다
+# jar는 Java 21로 빌드된다. JAVA_HOME이 21 미만이면 macOS(/usr/libexec/java_home · Homebrew · SDKMAN)와 IntelliJ 등이 받아 둔 JDK에서 21 이상을 찾는다
 jdk=
-for h in "$JAVA_HOME" ~/.jdks/* ~/Library/Java/JavaVirtualMachines/*/Contents/Home /Library/Java/JavaVirtualMachines/*/Contents/Home; do
+mac_jdk21=
+if [ -x /usr/libexec/java_home ]; then
+    mac_jdk21=$(/usr/libexec/java_home -v 21+ 2>/dev/null || true)
+fi
+for h in "$JAVA_HOME" "$mac_jdk21" ~/.jdks/* ~/Library/Java/JavaVirtualMachines/*/Contents/Home /Library/Java/JavaVirtualMachines/*/Contents/Home /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home /opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home /usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home /usr/local/opt/openjdk/libexec/openjdk.jdk/Contents/Home ~/.sdkman/candidates/java/*; do
+    [ -n "$h" ] && [ -x "$h/bin/java" ] || continue
     v=$(sed -n 's/^JAVA_VERSION="\([0-9]*\).*/\1/p' "$h/release" 2>/dev/null)
     if [ -n "$v" ] && [ "$v" -ge 21 ]; then jdk=$h; break; fi
 done
@@ -331,8 +336,14 @@ for a in $apps; do
 
     if [ $logs = 1 ]; then
         # 새 창을 여는 방법만 OS마다 다르다(Git Bash는 mintty, 맥은 터미널 앱)
-        if command -v mintty > /dev/null; then mintty -t "$name" -e bash ./dev-up.sh --tail "$name" &
-        else osascript -e "tell app \"Terminal\" to do script \"'$here/dev-up.sh' --tail $name\"" > /dev/null; fi
+        if command -v mintty > /dev/null; then
+            mintty -t "$name" -e bash ./dev-up.sh --tail "$name" &
+        elif command -v osascript > /dev/null; then
+            osascript -e 'on run argv' \
+                -e 'tell app "Terminal" to do script (quoted form of (item 1 of argv)) & " --tail " & (quoted form of (item 2 of argv))' \
+                -e 'end run' \
+                -- "$here/dev-up.sh" "$name" > /dev/null || echo "안내: $name 로그 창을 열지 못했다(macOS 자동화 권한 확인, 로그는 logs/$name.log)"
+        fi
     fi
 done
 

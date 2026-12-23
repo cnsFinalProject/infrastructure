@@ -56,11 +56,7 @@ command -v openssl >/dev/null 2>&1 || {
 case "$key_dir" in
     "~"*) key_dir="${HOME}${key_dir#\~}" ;;
 esac
-
-user_priv_file="$key_dir/jwt-private.pem"
-user_pub_file="$key_dir/jwt-public.pem"
-admin_priv_file="$key_dir/jwt-admin-private.pem"
-admin_pub_file="$key_dir/jwt-admin-public.pem"
+[ "$key_dir" = "-" ] && key_dir="./-"
 
 to_spring_uri() {
     norm=$(printf '%s' "$1" | tr '\\' '/')
@@ -85,19 +81,21 @@ verify_key_pair() {
     p_priv=$1
     p_pub=$2
     err_file=$(mktemp)
-    if ! derived=$(openssl pkey -in "$p_priv" -pubout 2>"$err_file" | tr -d '\r'); then
+    if ! derived_raw=$(openssl pkey -in "$p_priv" -pubout 2>"$err_file"); then
         echo "오류: 기존 개인키 PEM을 읽지 못했다 ($p_priv)." >&2
         cat "$err_file" >&2
         rm -f "$err_file"
         return 1
     fi
-    if ! existing=$(openssl pkey -pubin -in "$p_pub" -pubout 2>"$err_file" | tr -d '\r'); then
+    if ! existing_raw=$(openssl pkey -pubin -in "$p_pub" -pubout 2>"$err_file"); then
         echo "오류: 기존 공개키 PEM을 읽지 못했다 ($p_pub)." >&2
         cat "$err_file" >&2
         rm -f "$err_file"
         return 1
     fi
     rm -f "$err_file"
+    derived=$(printf '%s' "$derived_raw" | tr -d '\r')
+    existing=$(printf '%s' "$existing_raw" | tr -d '\r')
     [ -n "$derived" ] && [ "$derived" = "$existing" ]
 }
 
@@ -132,6 +130,12 @@ ensure_key_pair() {
 if [ "$mock_only" -eq 0 ]; then
     mkdir -p "$key_dir"
     chmod 700 "$key_dir" 2>/dev/null || true
+    key_dir=$(CDPATH= cd -- "$key_dir" && pwd)
+
+    user_priv_file="$key_dir/jwt-private.pem"
+    user_pub_file="$key_dir/jwt-public.pem"
+    admin_priv_file="$key_dir/jwt-admin-private.pem"
+    admin_pub_file="$key_dir/jwt-admin-public.pem"
 
     ensure_key_pair "회원" "$user_priv_file" "$user_pub_file"
     ensure_key_pair "관리자" "$admin_priv_file" "$admin_pub_file"
