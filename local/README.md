@@ -132,7 +132,7 @@ MariaDB는 설계와 같게 3대로 띄우고, ai 서비스는 PostgreSQL을 따
 | `_adm` | DB 담당이 직접 쓰는 관리 계정 | `app_adm` `openbank_adm` `bank_adm` `ai_adm` | 그 서버 스키마 전부에 모든 권한(테이블 만들기 · 고치기 포함)이 있다. 앱 설정에 넣지 않는다 |
 
 - 모의 은행 계정은 은행마다 따로다. `bank_a_app`은 `mockbank_a_db`만, `bank_b_app`은 `mockbank_b_db`만 쓴다. 원장(`tb_gnlgr_artcl_t`)에는 넣기만 할 수 있고 고치거나 지우지 못한다. 계좌와 처리 기록도 지우지 못한다.
-- ai_db는 아직 v1.3안이다. 벡터 표는 내용이 정해지면 추가한다.
+- ai_db는 표 11개다. 거절 메시지 임베딩 표(`tb_rfsl_msg_embd_d`)와 공통 열 네 칸(등록자 · 생성일시 · 수정자 · 수정일시)이 들어 있다.
 - 시각은 UTC다(MariaDB `time_zone=+00:00`, PostgreSQL `TIMESTAMPTZ`). 문자 집합은 MariaDB `utf8mb4`, PostgreSQL `UTF8`이다.
 - 테이블과 열 이름은 팀 데이터 표준을 따른다(`tb_<약어>_<m|d|t|l>`). DDL · Flyway 파일은 DB 담당이 원본에서 생성해 올리므로 직접 고치지 않는다.
 
@@ -232,5 +232,11 @@ docker compose start mariadb
 ### DDL이 바뀌었을 때 (ai DB)
 
 DDL은 **볼륨이 비어 있는 처음 한 번만** 실행된다. 파일을 새로 받고 `docker compose up -d`만 하면 이미 만든 DB는 바뀌지 않는다. 위와 같은 순서로 `postgres-ai` 컨테이너와 볼륨(`barobaro-local_ai-data`)을 지우고 다시 띄운다.
+
+**공통 열 네 칸(12-22)은 데이터를 두고 더할 수 있다.** 12-18판(표 11개)으로 만든 ai DB라면 볼륨을 지우지 않고 아래를 한 번만 실행한다. 중간에 오류가 나면 아무것도 바뀌지 않는다. `tb_rfsl_msg_embd_d`가 없다는 오류가 나오면 더 옛 DB이니 위 방법으로 다시 만든다.
+
+```bash
+docker compose exec -T postgres-ai sh -c 'PGPASSWORD=$APP_DB_PASSWORD psql -h 127.0.0.1 -U ai_adm -d ai_db' < db/ai_existing_rgtr_mdfr.sql
+```
 
 볼륨 이름 앞부분은 Compose 프로젝트 이름(기본 `barobaro-local`)이다. `.env`에서 `COMPOSE_PROJECT_NAME`을 바꿨다면 `docker volume ls`로 이름을 확인한다. `docker compose down -v`는 Kafka 데이터까지 지우므로 쓰지 않는다.
