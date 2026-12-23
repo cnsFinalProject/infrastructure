@@ -164,8 +164,17 @@ if [ "$mock_only" -eq 0 ]; then
 fi
 
 env_file="$here/.env"
+umask 077 # 여기부터 만드는 파일(.env · 임시 파일)은 처음부터 소유자만 읽고 쓴다. JWT 공개키 권한은 바꾸지 않게 키 생성 뒤에 둔다
 if [ ! -f "$env_file" ]; then
-    cp "$here/.env.example" "$env_file"
+    cp "$here/.env.example" "$env_file" || {
+        echo "오류: infrastructure/local/.env를 만들지 못했다." >&2
+        rm -f "$env_file"
+        exit 1
+    }
+    # 컨테이너는 root로 실행되므로 리눅스에서도 팀원이 읽을 수 있게 폴더 소유자에게 넘긴다
+    if [ "$in_docker" = "1" ]; then
+        chown "$(stat -c %u:%g "$here")" "$env_file" 2>/dev/null || true
+    fi
     echo ".env.example을 복사해 infrastructure/local/.env를 만들었다."
 fi
 
