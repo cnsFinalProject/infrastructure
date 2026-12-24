@@ -1,7 +1,21 @@
 locals {
   databases = {
-    business = { engine = "mariadb", version = "11.4", port = 3306, multi_az = true }
-    ai       = { engine = "postgres", version = "17", port = 5432, multi_az = false }
+    business = {
+      engine         = "mariadb"
+      version        = "11.4"
+      port           = 3306
+      instance_class = local.business_db_instance_class
+      multi_az       = local.business_db_multi_az
+      db_name        = null
+    }
+    ai = {
+      engine         = "postgres"
+      version        = "17"
+      port           = 5432
+      instance_class = local.ai_db_instance_class
+      multi_az       = false
+      db_name        = "ai_db"
+    }
   }
 }
 
@@ -54,9 +68,11 @@ resource "aws_db_instance" "this" {
   identifier                  = "${local.name}-${each.key}"
   engine                      = each.value.engine
   engine_version              = each.value.version
+  db_name                     = each.value.db_name
   port                        = each.value.port
-  instance_class              = "db.t4g.medium"
+  instance_class              = each.value.instance_class
   allocated_storage           = 30
+  max_allocated_storage       = 100
   storage_type                = "gp3"
   storage_encrypted           = true
   username                    = "baroadmin"
@@ -66,9 +82,9 @@ resource "aws_db_instance" "this" {
   vpc_security_group_ids      = [aws_security_group.data[each.key].id]
   publicly_accessible         = false
   backup_retention_period     = 7
-  deletion_protection         = true
-  skip_final_snapshot         = false
-  final_snapshot_identifier   = "${local.name}-${each.key}-final"
+  deletion_protection         = local.is_prod
+  skip_final_snapshot         = !local.is_prod
+  final_snapshot_identifier   = local.is_prod ? "${local.name}-${each.key}-final" : null
 }
 
 variable "valkey_auth_token" {
@@ -81,27 +97,30 @@ variable "valkey_auth_token" {
   }
 }
 
-resource "aws_elasticache_subnet_group" "this" {
-  name       = local.name
+resource "aws_elasticache_subnet_group" "valkey" {
+  name       = "${local.name}-valkey"
   subnet_ids = [for subnet in aws_subnet.data : subnet.id]
 }
 
 resource "aws_elasticache_replication_group" "valkey" {
   replication_group_id       = "${local.name}-valkey"
-  description                = "Barobaro Valkey"
+  description                = "Barobaro Valkey 8.1 (${var.environment})"
   engine                     = "valkey"
   engine_version             = "8.1"
-  node_type                  = "cache.t4g.small"
-  num_cache_clusters         = 2
-  automatic_failover_enabled = true
-  multi_az_enabled           = true
-  subnet_group_name          = aws_elasticache_subnet_group.this.name
+  node_type                  = local.valkey_node_type
+  num_cache_clusters         = local.valkey_num_cache_clusters
+  parameter_group_name       = "default.valkey8"
+  port                       = 6379
+  subnet_group_name          = aws_elasticache_subnet_group.valkey.name
   security_group_ids         = [aws_security_group.data["valkey"].id]
+  automatic_failover_enabled = local.is_prod
+  multi_az_enabled           = local.is_prod
   at_rest_encryption_enabled = true
   transit_encryption_enabled = true
   auth_token                 = var.valkey_auth_token
   auth_token_update_strategy = "SET"
-  snapshot_retention_limit   = 3
+  snapshot_retention_limit   = local.is_prod ? 3 : 1
+  snapshot_window            = "18:00-19:00"
 }
 
 output "databases" {

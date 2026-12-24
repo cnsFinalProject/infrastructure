@@ -18,6 +18,8 @@ resource "helm_release" "platform" {
   values = [yamlencode({
     clusterId       = random_id.kafka.b64_url
     aiSecurityGroup = data.aws_security_group.ai.id
+    kafkaZone       = var.environment == "prod" ? "${local.region}b" : "${local.region}a"
+    kafkaStorage    = var.environment == "prod" ? "30Gi" : "20Gi"
     gateway = var.gateway == null ? null : merge(var.gateway, {
       waf_arn = aws_wafv2_web_acl.gateway[0].arn
     })

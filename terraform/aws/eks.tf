@@ -83,14 +83,14 @@ resource "aws_launch_template" "worker" {
     device_name = "/dev/xvda"
     ebs {
       volume_type           = "gp3"
-      volume_size           = 40
+      volume_size           = local.worker_root_volume_size
       encrypted             = true
       delete_on_termination = true
     }
   }
 }
 
-# 각 AZ에 기본 노드 한 대를 유지해 AZ B의 EBS도 다시 연결할 수 있게 한다.
+# Dev: 2-AZ(a, c) t3.medium (기본 4대, 최소 2~최대 6대, Prometheus·Grafana Pod 통합), Prod: 3-AZ(a, b, c) t3.medium (3~5대, AZ B는 Kafka 고정 1대)
 resource "aws_eks_node_group" "workers" {
   for_each        = local.zones
   cluster_name    = aws_eks_cluster.this.name
@@ -98,7 +98,7 @@ resource "aws_eks_node_group" "workers" {
   node_role_arn   = aws_iam_role.node.arn
   subnet_ids      = [aws_subnet.app[each.key].id]
   ami_type        = "AL2023_x86_64_STANDARD"
-  instance_types  = ["m6i.large"]
+  instance_types  = [local.worker_instance_type]
   version         = local.eks_version
   launch_template {
     id      = aws_launch_template.worker.id
@@ -106,8 +106,8 @@ resource "aws_eks_node_group" "workers" {
   }
   scaling_config {
     min_size     = 1
-    desired_size = 1
-    max_size     = each.key == "b" ? 1 : 2
+    desired_size = each.key == "b" ? 1 : local.worker_desired_per_az
+    max_size     = each.key == "b" ? 1 : local.worker_max_per_az
   }
   lifecycle {
     ignore_changes = [scaling_config[0].desired_size]
