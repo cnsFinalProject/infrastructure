@@ -22,8 +22,9 @@ variable "account_id" {
 }
 
 variable "environment" {
-  type    = string
-  default = "dev"
+  type        = string
+  default     = "dev"
+  description = "배포 환경 (dev 또는 prod)"
   validation {
     condition     = contains(["dev", "prod"], var.environment)
     error_message = "dev 또는 prod를 지정하세요."
@@ -41,18 +42,96 @@ variable "operator_cidrs" {
 }
 
 variable "vpc_cidr" {
-  type    = string
-  default = "10.40.0.0/16"
+  type        = string
+  default     = null
+  description = "메인 VPC /16 CIDR (미지정 시 dev=10.40.0.0/16, prod=10.50.0.0/16)"
   validation {
-    condition     = can(cidrnetmask(var.vpc_cidr)) && endswith(var.vpc_cidr, "/16")
+    condition     = var.vpc_cidr == null ? true : (can(cidrnetmask(var.vpc_cidr)) && endswith(var.vpc_cidr, "/16"))
     error_message = "다른 VPC와 겹치지 않는 /16 대역을 지정하세요."
   }
 }
 
+variable "worker_instance_type" {
+  type        = string
+  default     = null
+  description = "EKS 워커 EC2 인스턴스 타입 (미지정 시 dev/prod 공통 t3.medium)"
+}
+
+variable "worker_desired_per_az" {
+  type        = number
+  default     = null
+  description = "AZ당 EKS 워커 희망 노드 수 (미지정 시 dev=2[총 4대], prod=1[총 3대])"
+}
+
+variable "worker_max_per_az" {
+  type        = number
+  default     = null
+  description = "AZ당 EKS 워커 최대 노드 수 (미지정 시 dev=3[총 6대], prod=2[총 5대])"
+}
+
+variable "use_nat_instance" {
+  type        = bool
+  default     = null
+  description = "Outbound NAT에 NAT Instance 사용 여부 (미지정 시 dev=true[NAT Instance], prod=false[관리형 NAT Gateway])"
+}
+
+variable "nat_instance_type" {
+  type        = string
+  default     = "t3.small"
+  description = "Dev NAT Instance EC2 인스턴스 타입 (기본값 t3.small)"
+}
+
+variable "enable_mock_finance" {
+  type        = bool
+  default     = false
+  description = "외부 모의 금융 독립 VPC 2개(오픈뱅킹·모의 은행 EC2) 및 VPC Peering 생성 여부"
+}
+
+variable "mock_finance_instance_type" {
+  type        = string
+  default     = null
+  description = "외부 모의 금융 EC2 인스턴스 타입 (미지정 시 dev=t3.medium, prod=t3.small)"
+}
+
+variable "mock_openbanking_cidr" {
+  type        = string
+  default     = null
+  description = "오픈뱅킹 독립 VPC /16 CIDR (미지정 시 dev=10.41.0.0/16, prod=10.51.0.0/16)"
+}
+
+variable "mock_bank_cidr" {
+  type        = string
+  default     = null
+  description = "모의 은행 독립 VPC /16 CIDR (미지정 시 dev=10.42.0.0/16, prod=10.52.0.0/16)"
+}
+
 locals {
-  region = "ap-northeast-2"
-  name   = "barobaro-${var.environment}"
-  zones  = { a = 0, b = 1, c = 2 }
+  region  = "ap-northeast-2"
+  is_prod = var.environment == "prod"
+  name    = "barobaro-${var.environment}"
+
+  # Dev는 2-AZ(a, c), Prod는 3-AZ(a, b, c). c=2 인덱스를 유지해 서브넷 CIDR 교체를 방지한다.
+  zones = local.is_prod ? { a = 0, b = 1, c = 2 } : { a = 0, c = 2 }
+
+  vpc_cidr              = coalesce(var.vpc_cidr, local.is_prod ? "10.50.0.0/16" : "10.40.0.0/16")
+  mock_openbanking_cidr = coalesce(var.mock_openbanking_cidr, local.is_prod ? "10.51.0.0/16" : "10.41.0.0/16")
+  mock_bank_cidr        = coalesce(var.mock_bank_cidr, local.is_prod ? "10.52.0.0/16" : "10.42.0.0/16")
+
+  use_nat_instance = var.use_nat_instance != null ? var.use_nat_instance : !local.is_prod
+
+  worker_instance_type    = coalesce(var.worker_instance_type, "t3.medium")
+  worker_root_volume_size = local.is_prod ? 40 : 20
+  worker_desired_per_az   = coalesce(var.worker_desired_per_az, local.is_prod ? 1 : 2)
+  worker_max_per_az       = coalesce(var.worker_max_per_az, local.is_prod ? 2 : 3)
+
+  mock_finance_instance_type = coalesce(var.mock_finance_instance_type, local.is_prod ? "t3.small" : "t3.medium")
+
+  business_db_instance_class = local.is_prod ? "db.t4g.medium" : "db.t4g.small"
+  business_db_multi_az       = local.is_prod
+  ai_db_instance_class       = local.is_prod ? "db.t4g.medium" : "db.t4g.small"
+
+  valkey_node_type          = local.is_prod ? "cache.t4g.small" : "cache.t4g.micro"
+  valkey_num_cache_clusters = local.is_prod ? 2 : 1
 }
 
 provider "aws" {

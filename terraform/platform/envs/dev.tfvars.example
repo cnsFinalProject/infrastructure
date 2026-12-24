@@ -1,0 +1,9 @@
+environment = "dev"
+
+# Gateway 외부 공개 시 아래 주석을 해제하고 실제 도메인·ACM 인증서 ARN을 입력한다.
+# gateway = {
+#   host            = "dev-api.barobaro.example.com"
+#   certificate_arn = "arn:aws:acm:ap-northeast-2:000000000000:certificate/00000000-0000-0000-0000-000000000000"
+#   service_port    = 8080
+#   health_path     = "/actuator/health"
+# }

@@ -1,0 +1,17 @@
+# BaroBorrow Dev 환경 v2 (서울 2-AZ: a, c · 기본 EC2 7대 · NAT Instance t3.small)
+environment           = "dev"
+vpc_cidr              = "10.40.0.0/16"
+use_nat_instance      = true
+nat_instance_type     = "t3.small"
+worker_instance_type  = "t3.medium"
+worker_desired_per_az = 2
+worker_max_per_az     = 3
+
+# 외부 모의 금융 독립 VPC 2개 (오픈뱅킹 t3.medium 1대 + 모의 은행 t3.medium 1대)
+enable_mock_finance        = true
+mock_finance_instance_type = "t3.medium"
+mock_openbanking_cidr      = "10.41.0.0/16"
+mock_bank_cidr             = "10.42.0.0/16"
+
+# 빈 목록이면 EKS API는 VPC 내부 전용. 로컬 배포 시 본인 공인 IPv4(/32)를 지정한다.
+operator_cidrs = []

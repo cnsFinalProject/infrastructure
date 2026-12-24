@@ -1,0 +1,5 @@
+# 실행 시 -backend-config=bucket=<bootstrap-bucket> 을 함께 전달한다.
+key          = "barobaro/prod/aws.tfstate"
+region       = "ap-northeast-2"
+encrypt      = true
+use_lockfile = true
