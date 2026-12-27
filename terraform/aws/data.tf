@@ -104,7 +104,7 @@ resource "aws_elasticache_subnet_group" "valkey" {
 
 resource "aws_elasticache_replication_group" "valkey" {
   replication_group_id       = "${local.name}-valkey"
-  description                = "Barobaro Valkey 8.1 (${var.environment})"
+  description                = "BaroBorrow Valkey 8.1 (${var.environment})"
   engine                     = "valkey"
   engine_version             = "8.1"
   node_type                  = local.valkey_node_type

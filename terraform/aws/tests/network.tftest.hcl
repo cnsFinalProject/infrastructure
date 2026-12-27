@@ -23,7 +23,7 @@ run "dev_layout" {
       aws_instance.nat[0].iam_instance_profile == aws_iam_instance_profile.nat[0].name &&
       aws_instance.nat[0].instance_type == "t3.small" &&
       aws_instance.nat[0].source_dest_check == false &&
-      aws_instance.nat[0].tags["Name"] == "barobaro-dev-nat-instance" &&
+      aws_instance.nat[0].tags["Name"] == "baroborrow-dev-nat-instance" &&
       aws_eip.nat.domain == "vpc" &&
       sum([for group in aws_eks_node_group.workers : group.scaling_config[0].min_size]) == 2 &&
       sum([for group in aws_eks_node_group.workers : group.scaling_config[0].desired_size]) == 4 &&
@@ -88,7 +88,7 @@ run "prod_layout" {
       length(aws_instance.nat) == 0 &&
       length(aws_iam_instance_profile.nat) == 0 &&
       length(aws_nat_gateway.this) == 1 &&
-      aws_nat_gateway.this[0].tags["Name"] == "barobaro-prod-nat-gw" &&
+      aws_nat_gateway.this[0].tags["Name"] == "baroborrow-prod-nat-gw" &&
       aws_eip.nat.domain == "vpc" &&
       sum([for group in aws_eks_node_group.workers : group.scaling_config[0].min_size]) == 3 &&
       sum([for group in aws_eks_node_group.workers : group.scaling_config[0].max_size]) == 5 &&

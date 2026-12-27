@@ -9,7 +9,7 @@ resource "random_id" "kafka" {
 }
 
 resource "helm_release" "platform" {
-  name             = "barobaro-platform"
+  name             = "baroborrow-platform"
   namespace        = local.name
   create_namespace = true
   chart            = "${path.module}/chart"

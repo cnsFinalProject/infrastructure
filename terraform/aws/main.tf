@@ -108,7 +108,7 @@ variable "mock_bank_cidr" {
 locals {
   region  = "ap-northeast-2"
   is_prod = var.environment == "prod"
-  name    = "barobaro-${var.environment}"
+  name    = "baroborrow-${var.environment}"
 
   # Dev는 2-AZ(a, c), Prod는 3-AZ(a, b, c). c=2 인덱스를 유지해 서브넷 CIDR 교체를 방지한다.
   zones = local.is_prod ? { a = 0, b = 1, c = 2 } : { a = 0, c = 2 }
@@ -139,7 +139,7 @@ provider "aws" {
   allowed_account_ids = [var.account_id]
   default_tags {
     tags = {
-      Project     = "barobaro"
+      Project     = "baroborrow"
       Environment = var.environment
       ManagedBy   = "terraform"
     }

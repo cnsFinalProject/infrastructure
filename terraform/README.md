@@ -60,7 +60,7 @@ terraform -chdir=terraform/aws output
 
 - **Dev v2 확정 사양 (`envs/dev.tfvars`)**: 서울 2-AZ(`a, c`), VPC `10.40.0.0/16`, NAT Instance `t3.small` 1대(AZ A, gp3 20 GiB + 고정 EIP), EKS 워커 `t3.medium`(AZ당 min 1 / desired 2 / max 3, 기본 4대·2~6대 Auto Scale, 루트 gp3 20 GiB, Prometheus·Grafana는 기존 워커 풀 내 Pod 통합), 업무 MariaDB 11.4 `db.t4g.small` Single-AZ(30 GiB gp3), AI PostgreSQL 17 `db.t4g.small` Single-AZ(`ai_db`, 30 GiB gp3), ElastiCache Valkey 8.1 `cache.t4g.micro` 단일 노드(TLS·암호화·인증 토큰), Secrets Manager 앱 시크릿 8개(+RDS 마스터 2개), KMS RSA 2048 키 1개, 외부 모의 금융 독립 VPC 2개(`10.41.0.0/16`, `10.42.0.0/16`, 각 `t3.medium` 1대 + EIP + Peering).
 - **Prod 확정 사양 (`envs/prod.tfvars`)**: 서울 3-AZ(`a, b, c`), VPC `10.50.0.0/16`, AWS 관리형 NAT Gateway 1개 + 고정 EIP, EKS 워커 `t3.medium`(3~5대, 루트 gp3 40 GiB), 업무 MariaDB 11.4 `db.t4g.medium` Multi-AZ(`deletion_protection = true`), AI PostgreSQL 17 `db.t4g.medium` Single-AZ(`ai_db`), ElastiCache Valkey 8.1 `cache.t4g.small` 2노드 Multi-AZ(자동 장애 전환·TLS·암호화·인증 토큰), Secrets Manager 앱 시크릿 8개(+RDS 마스터 2개), KMS RSA 2048 키 1개.
-- **Secrets Manager 평문 보호**: Terraform은 시크릿 8개의 저장 공간(`barobaro/{env}/{service}`)만 생성하고 평문 값은 State에 기록하지 않는다. 실제 비밀값은 배포 후 AWS 콘솔/CLI 또는 보안 파이프라인에서 별도 주입한다.
+- **Secrets Manager 평문 보호**: Terraform은 시크릿 8개의 저장 공간(`baroborrow/{env}/{service}`)만 생성하고 평문 값은 State에 기록하지 않는다. 실제 비밀값은 배포 후 AWS 콘솔/CLI 또는 보안 파이프라인에서 별도 주입한다.
 
 ### 3. EKS 내부 설치
 

@@ -34,7 +34,7 @@ variable "environment" {
 
 locals {
   region = "ap-northeast-2"
-  name   = "barobaro-${var.environment}"
+  name   = "baroborrow-${var.environment}"
 }
 
 provider "aws" {

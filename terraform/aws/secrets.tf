@@ -16,8 +16,8 @@ locals {
 # 실제 값은 AWS 콘솔/CLI 또는 보안 배포 파이프라인에서 별도 주입한다.
 resource "aws_secretsmanager_secret" "app" {
   for_each                = local.app_secret_names
-  name                    = "barobaro/${var.environment}/${each.key}"
-  description             = "Barobaro ${var.environment} ${each.key} service secret"
+  name                    = "baroborrow/${var.environment}/${each.key}"
+  description             = "BaroBorrow ${var.environment} ${each.key} service secret"
   recovery_window_in_days = local.is_prod ? 30 : 7
 }
 

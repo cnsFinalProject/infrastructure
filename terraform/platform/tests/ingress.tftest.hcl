@@ -18,7 +18,7 @@ variables {
 run "internal_only" {
   command = plan
   assert {
-    condition     = length(aws_wafv2_web_acl.gateway) == 0 && helm_release.platform.namespace == "barobaro-dev"
+    condition     = length(aws_wafv2_web_acl.gateway) == 0 && helm_release.platform.namespace == "baroborrow-dev"
     error_message = "Gateway 입력 전에는 내부 구성만 설치해야 합니다."
   }
 }
