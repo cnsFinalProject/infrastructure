@@ -22,7 +22,7 @@ provider "aws" {
 }
 
 resource "aws_s3_bucket" "state" {
-  bucket = "barobaro-${var.account_id}-tfstate-ap-northeast-2"
+  bucket = "baroborrow-${var.account_id}-tfstate-ap-northeast-2"
   lifecycle {
     prevent_destroy = true
   }

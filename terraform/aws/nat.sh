@@ -7,8 +7,8 @@ for attempt in {1..20}; do
   sleep 5
 done
 rpm -q iptables-services
-echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/90-barobaro-nat.conf
-sysctl -p /etc/sysctl.d/90-barobaro-nat.conf
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/90-baroborrow-nat.conf
+sysctl -p /etc/sysctl.d/90-baroborrow-nat.conf
 device=$(ip -4 route show default | awk 'NR==1 {print $5}')
 test -n "$device"
 iptables -t nat -A POSTROUTING -o "$device" -j MASQUERADE

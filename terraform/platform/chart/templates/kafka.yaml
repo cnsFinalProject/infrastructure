@@ -57,7 +57,7 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       nodeSelector:
-        topology.kubernetes.io/zone: ap-northeast-2b
+        topology.kubernetes.io/zone: {{ .Values.kafkaZone | default "ap-northeast-2a" | quote }}
       terminationGracePeriodSeconds: 60
       securityContext:
         fsGroup: 1000
@@ -132,4 +132,4 @@ spec:
         storageClassName: {{ .Release.Namespace }}-kafka-gp3
         resources:
           requests:
-            storage: 30Gi
+            storage: {{ .Values.kafkaStorage | default "20Gi" | quote }}

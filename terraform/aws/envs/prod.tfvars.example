@@ -1,0 +1,16 @@
+# BaroBorrow Prod 환경 (서울 3-AZ: a, b, c · Multi-AZ MariaDB · Multi-AZ Valkey · AWS 관리형 NAT Gateway)
+environment           = "prod"
+vpc_cidr              = "10.50.0.0/16"
+use_nat_instance      = false
+worker_instance_type  = "t3.medium"
+worker_desired_per_az = 1
+worker_max_per_az     = 2
+
+# 운영 전환 시 모의 금융 대신 실제 연동 또는 별도 환경으로 분리할 경우 false로 전환한다.
+enable_mock_finance        = true
+mock_finance_instance_type = "t3.small"
+mock_openbanking_cidr      = "10.51.0.0/16"
+mock_bank_cidr             = "10.52.0.0/16"
+
+# 운영 EKS API는 VPC 내부 전용 또는 허용된 운영자 공인 IPv4(/32)만 지정한다.
+operator_cidrs = []

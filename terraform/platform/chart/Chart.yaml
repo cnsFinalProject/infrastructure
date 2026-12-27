@@ -1,4 +1,4 @@
 apiVersion: v2
-name: barobaro-platform
+name: baroborrow-platform
 description: 바로바로 EKS 공통 인프라
 version: 0.1.0
