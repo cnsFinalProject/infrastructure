@@ -7,7 +7,7 @@
 | `bootstrap` | 계정당 한 번 준비할 비공개 S3 상태 버킷, 버전 관리, 암호화 |
 | `aws` | Dev(2-AZ: a·c, NAT Instance `t3.small` + EIP) / Prod(3-AZ: a·b·c, AWS 관리형 NAT Gateway + EIP) 서브넷, S3 Gateway Endpoint, EKS와 서비스별 Pod Identity, RDS(MariaDB 11.4 · AI PostgreSQL 17), ElastiCache Valkey 8.1(Dev `cache.t4g.micro` 1노드 / Prod `cache.t4g.small` 2노드 Multi-AZ), Secrets Manager(앱 시크릿 8개 + RDS 마스터 2개), KMS(RSA 2048 문서 서명), ECR, 계약 PDF 버킷, 관리자 웹 S3·CloudFront OAC, 선택형 외부 모의 금융 독립 VPC 2개 및 Peering |
 | `aws/envs/` | 환경별 변수 템플릿(`dev.tfvars.example`, `prod.tfvars.example`) 및 S3 상태 백엔드 설정(`backend-dev.hcl`, `backend-prod.hcl`) |
-| `platform` | AWS Load Balancer Controller, Cluster Autoscaler, Kafka(Dev: AZ a · 20Gi / Prod: AZ b · 30Gi), AI Pod 보안 그룹 연결, 선택한 Gateway의 HTTPS Ingress와 리전 WAF |
+| `platform` | AWS Load Balancer Controller, Cluster Autoscaler, Kafka(Dev: AZ a · 20Gi / Prod: AZ b · 30Gi), 선택한 Gateway의 HTTPS Ingress와 리전 WAF |
 | `platform/envs/` | 플랫폼 환경별 변수 템플릿(`dev.tfvars.example`, `prod.tfvars.example`) 및 S3 상태 백엔드 설정(`backend-dev.hcl`, `backend-prod.hcl`) |
 | `deploy/dev`, `deploy/prod` | Argo CD가 읽을 서비스별 Kustomize 설정. 플랫폼 차트가 소유하는 리소스를 중복 등록하지 않는다. |
 
@@ -23,7 +23,7 @@ foreach ($stage in 'bootstrap','aws','platform') {
 }
 terraform -chdir=terraform/aws test
 terraform -chdir=terraform/platform test
-helm lint terraform/platform/chart --set aiSecurityGroup=sg-00000000000000000 --set clusterId=abcdefghijklmnopqrstuv
+helm lint terraform/platform/chart --set clusterId=abcdefghijklmnopqrstuv
 ```
 
 ## 개발 환경 구성 순서
@@ -78,7 +78,7 @@ kubectl -n $cluster exec kafka-0 -- /opt/kafka/bin/kafka-broker-api-versions.sh 
 ```
 
 - Kafka는 로컬과 같은 Apache Kafka 3.9.1이다. Dev는 AZ `a` · gp3 `20Gi`, Prod는 AZ `b` · gp3 `30Gi`의 단일 KRaft 브로커를 사용한다. 같은 네임스페이스에서 `kafka:9092`로 연결한다. 내부 평문 통신이며 브로커 장애 시 서비스가 중단된다. 운영 전 복제, TLS와 접근 제어를 별도로 검토한다. 기존 볼륨을 다시 쓰려면 원래 KRaft ID와 PVC를 유지한다.
-- AI Pod에는 `app.kubernetes.io/name: ai-service` 라벨을 지정한다. 문서 서비스는 같은 네임스페이스에 `document-service` ServiceAccount를 만들어 사용한다. 서비스 코드와 DB 자격 증명, 애플리케이션 배포, Argo CD 및 모니터링 설치는 별도 작업이다.
+- `t3.medium` 워커는 ENI Trunking(Security Groups for Pods)을 지원하지 않으므로 AI DB 접근은 Secrets Manager(`baroborrow/{env}/ai`) Pod Identity 최소 권한 격리와 Kubernetes NetworkPolicy로 분리한다. 문서 서비스는 같은 네임스페이스에 `document-service` ServiceAccount를 만들어 사용한다. 서비스 코드와 DB 자격 증명, 애플리케이션 배포, Argo CD 및 모니터링 설치는 별도 작업이다.
 - 외부 모의 금융(오픈뱅킹·모의 은행)은 `enable_mock_finance = true`일 때 독립 VPC 2개·EC2 및 VPC Peering이 함께 구성된다. 관리자 웹은 CloudFront 기본 도메인을 사용하며 빌드 산출물을 별도 업로드한다.
 
 ### 4. Gateway 외부 공개

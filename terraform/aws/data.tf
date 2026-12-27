@@ -19,33 +19,8 @@ locals {
   }
 }
 
-resource "aws_security_group" "ai_pods" {
-  name   = "${local.name}-ai-pods"
-  vpc_id = aws_vpc.this.id
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-  ingress {
-    protocol        = "tcp"
-    from_port       = 1
-    to_port         = 65535
-    security_groups = [aws_eks_cluster.this.vpc_config[0].cluster_security_group_id]
-  }
-}
-
-# 전용 보안 그룹을 사용하는 AI Pod도 노드의 CoreDNS에 질의해야 한다.
-resource "aws_vpc_security_group_ingress_rule" "ai_dns" {
-  for_each                     = toset(["tcp", "udp"])
-  security_group_id            = aws_eks_cluster.this.vpc_config[0].cluster_security_group_id
-  referenced_security_group_id = aws_security_group.ai_pods.id
-  ip_protocol                  = each.key
-  from_port                    = 53
-  to_port                      = 53
-}
-
+# t3.medium 워커는 ENI Trunking(Security Groups for Pods)을 미지원하므로 EKS 클러스터 SG로 통합하고,
+# AI DB 접근 권한은 Secrets Manager(baroborrow/{env}/ai) Pod Identity 격리와 Kubernetes NetworkPolicy로 분리한다.
 resource "aws_security_group" "data" {
   for_each = merge({ for key, db in local.databases : key => db.port }, { valkey = 6379 })
   name     = "${local.name}-${each.key}"
@@ -54,7 +29,7 @@ resource "aws_security_group" "data" {
     protocol        = "tcp"
     from_port       = each.value
     to_port         = each.value
-    security_groups = [each.key == "ai" ? aws_security_group.ai_pods.id : aws_eks_cluster.this.vpc_config[0].cluster_security_group_id]
+    security_groups = [aws_eks_cluster.this.vpc_config[0].cluster_security_group_id]
   }
 }
 

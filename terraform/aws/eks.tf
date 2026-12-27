@@ -66,10 +66,6 @@ resource "aws_eks_addon" "cni" {
   resolve_conflicts_on_create = "OVERWRITE"
   configuration_values = jsonencode({
     enableNetworkPolicy = "true"
-    env = {
-      ENABLE_POD_ENI                    = "true"
-      POD_SECURITY_GROUP_ENFORCING_MODE = "standard"
-    }
   })
 }
 
