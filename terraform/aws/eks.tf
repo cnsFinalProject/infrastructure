@@ -90,7 +90,7 @@ resource "aws_launch_template" "worker" {
   }
 }
 
-# Dev: 2-AZ(a, c) t3.medium (기본 4대, 최소 2~최대 6대, Prometheus·Grafana Pod 통합), Prod: 3-AZ(a, b, c) t3.medium (3~5대, AZ B는 Kafka 고정 1대)
+# Dev: 2-AZ(a, c) t3.medium (기본 2대, 최소 2~최대 6대 Auto Scale, Prometheus·Grafana Pod 통합), Prod: 3-AZ(a, b, c) t3.medium (3~5대, AZ B는 Kafka 고정 1대)
 resource "aws_eks_node_group" "workers" {
   for_each        = local.zones
   cluster_name    = aws_eks_cluster.this.name

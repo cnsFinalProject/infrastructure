@@ -26,11 +26,11 @@ run "dev_layout" {
       aws_instance.nat[0].tags["Name"] == "baroborrow-dev-nat-instance" &&
       aws_eip.nat.domain == "vpc" &&
       sum([for group in aws_eks_node_group.workers : group.scaling_config[0].min_size]) == 2 &&
-      sum([for group in aws_eks_node_group.workers : group.scaling_config[0].desired_size]) == 4 &&
+      sum([for group in aws_eks_node_group.workers : group.scaling_config[0].desired_size]) == 2 &&
       sum([for group in aws_eks_node_group.workers : group.scaling_config[0].max_size]) == 6 &&
       alltrue([for group in aws_eks_node_group.workers : group.instance_types[0] == "t3.medium"])
     )
-    error_message = "Dev v2 환경의 2-AZ, NAT Instance(t3.small), t3.medium 기본 4대(2~6대) 워커 구성을 확인하세요."
+    error_message = "Dev v2 환경의 2-AZ, NAT Instance(t3.small), t3.medium 기본 2대(최소 2~최대 6대 Auto Scale) 워커 구성을 확인하세요."
   }
 
   assert {

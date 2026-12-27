@@ -1,10 +1,10 @@
-# BaroBorrow Dev 환경 v2 (서울 2-AZ: a, c · 기본 EC2 7대 · NAT Instance t3.small)
+# BaroBorrow Dev 환경 v2 (서울 2-AZ: a, c · EKS 워커 기본 2대·최대 6대 Auto Scale · NAT Instance t3.small)
 environment           = "dev"
 vpc_cidr              = "10.40.0.0/16"
 use_nat_instance      = true
 nat_instance_type     = "t3.small"
 worker_instance_type  = "t3.medium"
-worker_desired_per_az = 2
+worker_desired_per_az = 1
 worker_max_per_az     = 3
 
 # 외부 모의 금융 독립 VPC 2개 (오픈뱅킹 t3.medium 1대 + 모의 은행 t3.medium 1대)

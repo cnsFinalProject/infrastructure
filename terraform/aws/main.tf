@@ -60,7 +60,7 @@ variable "worker_instance_type" {
 variable "worker_desired_per_az" {
   type        = number
   default     = null
-  description = "AZ당 EKS 워커 희망 노드 수 (미지정 시 dev=2[총 4대], prod=1[총 3대])"
+  description = "AZ당 EKS 워커 희망 노드 수 (미지정 시 dev=1[총 2대], prod=1[총 3대])"
 }
 
 variable "worker_max_per_az" {
@@ -121,7 +121,7 @@ locals {
 
   worker_instance_type    = coalesce(var.worker_instance_type, "t3.medium")
   worker_root_volume_size = local.is_prod ? 40 : 20
-  worker_desired_per_az   = coalesce(var.worker_desired_per_az, local.is_prod ? 1 : 2)
+  worker_desired_per_az   = coalesce(var.worker_desired_per_az, 1)
   worker_max_per_az       = coalesce(var.worker_max_per_az, local.is_prod ? 2 : 3)
 
   mock_finance_instance_type = coalesce(var.mock_finance_instance_type, local.is_prod ? "t3.small" : "t3.medium")
