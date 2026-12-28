@@ -38,9 +38,14 @@ variable "contracts_cors_allowed_origins" {
 
   validation {
     condition = alltrue([
-      for origin in var.contracts_cors_allowed_origins : can(regex("^https?://[^/*\\s]+$", origin))
+      for origin in var.contracts_cors_allowed_origins :
+      can(regex("^https?://(\\[[0-9A-Fa-f:]+\\]|([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(:[0-9]{1,5})?$", origin)) &&
+      (
+        !can(regex(":[0-9]{1,5}$", origin)) ||
+        (tonumber(regex("[0-9]{1,5}$", origin)) >= 1 && tonumber(regex("[0-9]{1,5}$", origin)) <= 65535)
+      )
     ])
-    error_message = "웹 출처에는 HTTP 또는 HTTPS 스킴, 호스트와 선택적 포트만 입력하세요. 경로, 와일드카드와 공백은 허용하지 않습니다."
+    error_message = "웹 출처에는 HTTP 또는 HTTPS 스킴, 유효한 호스트와 선택적 포트(1~65535)만 입력하세요. 사용자 정보, 경로, 쿼리, 프래그먼트, 와일드카드와 공백은 허용하지 않습니다."
   }
 }
 

@@ -145,7 +145,7 @@ services:
   # Silo 기동 직후 contracts 버킷을 생성하고 버전 관리를 켠다(이미 있으면 유지하고 종료)
   silo-init:
     image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
-    restart: "no"
+    restart: on-failure
     depends_on:
       silo:
         condition: service_healthy

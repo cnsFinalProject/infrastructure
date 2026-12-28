@@ -1,4 +1,20 @@
-mock_provider "aws" {}
+mock_provider "aws" {
+  mock_resource "aws_iam_role" {
+    defaults = {
+      arn = "arn:aws:iam::000000000000:role/mock"
+    }
+  }
+  mock_resource "aws_kms_key" {
+    defaults = {
+      arn = "arn:aws:kms:ap-northeast-2:000000000000:key/00000000-0000-0000-0000-000000000000"
+    }
+  }
+  mock_resource "aws_s3_bucket" {
+    defaults = {
+      arn = "arn:aws:s3:::baroborrow-dev-000000000000-contracts"
+    }
+  }
+}
 
 variables {
   account_id        = "000000000000"
@@ -12,32 +28,6 @@ run "dev_layout" {
     environment                    = "dev"
     enable_mock_finance            = true
     contracts_cors_allowed_origins = ["http://localhost:8081"]
-  }
-
-  # 계획 단계에서 정책을 평가할 수 있도록 버킷과 서명 키의 ARN을 지정한다.
-  override_resource {
-    target          = aws_s3_bucket.private["contracts"]
-    override_during = plan
-    values = {
-      arn = "arn:aws:s3:::baroborrow-dev-000000000000-contracts"
-    }
-  }
-
-  override_resource {
-    target          = aws_kms_key.document_signing
-    override_during = plan
-    values = {
-      arn = "arn:aws:kms:ap-northeast-2:000000000000:key/00000000-0000-0000-0000-000000000000"
-    }
-  }
-
-  assert {
-    condition = anytrue([
-      for statement in jsondecode(aws_iam_role_policy.document.policy).Statement :
-      statement.Effect == "Allow" && statement.Resource == "${aws_s3_bucket.private["contracts"].arn}/*" &&
-      contains(statement.Action, "s3:GetObjectVersion")
-    ])
-    error_message = "문서 서비스에 차용증 PDF의 특정 버전을 조회할 권한이 필요합니다."
   }
 
   assert {
@@ -155,4 +145,38 @@ run "prod_layout" {
     )
     error_message = "Prod 환경의 Multi-AZ MariaDB(db.t4g.medium), AI db.t4g.medium, Valkey 8.1(cache.t4g.small 2노드 Multi-AZ) 및 보안 구성을 확인하세요."
   }
+}
+
+run "document_iam_policy" {
+  command = apply
+
+  plan_options {
+    target = [aws_iam_role_policy.document]
+  }
+
+  variables {
+    environment                    = "dev"
+    enable_mock_finance            = false
+    contracts_cors_allowed_origins = ["http://localhost:8081", "https://[::1]:8081"]
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_role_policy.document.policy).Statement :
+      statement.Effect == "Allow" && statement.Resource == "${aws_s3_bucket.private["contracts"].arn}/*" &&
+      contains(statement.Action, "s3:GetObjectVersion")
+    ])
+    error_message = "문서 서비스에 차용증 PDF의 특정 버전을 조회할 권한이 필요합니다."
+  }
+}
+
+run "reject_invalid_cors_origin" {
+  command = plan
+
+  variables {
+    environment                    = "dev"
+    contracts_cors_allowed_origins = ["https://app.example.com?download"]
+  }
+
+  expect_failures = [var.contracts_cors_allowed_origins]
 }
