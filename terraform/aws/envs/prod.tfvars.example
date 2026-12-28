@@ -14,3 +14,6 @@ mock_bank_cidr             = "10.52.0.0/16"
 
 # 운영 EKS API는 VPC 내부 전용 또는 허용된 운영자 공인 IPv4(/32)만 지정한다.
 operator_cidrs = []
+
+# 웹 앱에서 차용증 PDF를 직접 다운로드할 경우 실제 운영 출처를 지정한다.
+# contracts_cors_allowed_origins = ["https://app.example.com"]

@@ -37,6 +37,19 @@ resource "aws_s3_bucket_versioning" "private" {
   }
 }
 
+resource "aws_s3_bucket_cors_configuration" "contracts" {
+  count  = length(var.contracts_cors_allowed_origins) > 0 ? 1 : 0
+  bucket = aws_s3_bucket.private["contracts"].id
+
+  cors_rule {
+    allowed_methods = ["GET", "HEAD"]
+    allowed_origins = sort(tolist(var.contracts_cors_allowed_origins))
+    allowed_headers = ["*"]
+    expose_headers  = ["ETag", "Content-Disposition", "Content-Length", "Content-Type"]
+    max_age_seconds = 3600
+  }
+}
+
 resource "aws_cloudfront_origin_access_control" "admin" {
   name                              = "${local.name}-admin"
   origin_access_control_origin_type = "s3"

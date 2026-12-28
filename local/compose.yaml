@@ -125,9 +125,47 @@ services:
       - "127.0.0.1:9092:9092"
     volumes:
       - kafka-data:/var/lib/kafka/data
+  # 로컬 S3 호환 저장소(Silo): document-service 차용증 PDF 저장용. 계정은 document-service application-local.yaml과 같다
+  silo:
+    image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${LOCAL_STORAGE_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${LOCAL_STORAGE_PASSWORD:-minioadmin}
+    ports:
+      - "127.0.0.1:${LOCAL_STORAGE_PORT:-9000}:9000"
+      - "127.0.0.1:${LOCAL_STORAGE_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - silo-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+  # Silo 기동 직후 contracts · signatures 버킷을 생성하고 버전 관리를 켠다(이미 있으면 유지하고 종료)
+  silo-init:
+    image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+    restart: on-failure
+    depends_on:
+      silo:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${LOCAL_STORAGE_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${LOCAL_STORAGE_PASSWORD:-minioadmin}
+    entrypoint: ["/bin/sh", "-eu", "-c"]
+    command:
+      - |
+        mc_bin="$$(command -v mcli || command -v mc)"
+        "$$mc_bin" alias set local http://silo:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        for bucket in contracts signatures; do
+          "$$mc_bin" mb --ignore-existing "local/$$bucket"
+          "$$mc_bin" version enable "local/$$bucket"
+          "$$mc_bin" version info "local/$$bucket"
+        done
 volumes:
   mariadb-data:
   openbank-data:
   bank-data:
   ai-data:
   kafka-data:
+  silo-data:

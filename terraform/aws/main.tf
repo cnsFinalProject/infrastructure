@@ -31,6 +31,25 @@ variable "environment" {
   }
 }
 
+variable "contracts_cors_allowed_origins" {
+  description = "차용증 PDF를 직접 다운로드할 수 있는 웹 출처 목록"
+  type        = set(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for origin in var.contracts_cors_allowed_origins :
+      can(regex("^https?://(\\[[0-9A-Fa-f:]+\\]|([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(:[0-9]{1,5})?$", origin)) &&
+      (
+        !can(regex(":[0-9]{1,5}$", origin))
+        ? true
+        : try(tonumber(regex("[0-9]{1,5}$", origin)) >= 1 && tonumber(regex("[0-9]{1,5}$", origin)) <= 65535, false)
+      )
+    ])
+    error_message = "웹 출처에는 HTTP 또는 HTTPS 스킴, 유효한 호스트와 선택적 포트(1~65535)만 입력하세요. 사용자 정보, 경로, 쿼리, 프래그먼트, 와일드카드와 공백은 허용하지 않습니다."
+  }
+}
+
 variable "operator_cidrs" {
   description = "EKS API 접근을 허용할 운영자 공인 IPv4 CIDR 목록. 빈 목록은 VPC 내부 전용"
   type        = set(string)

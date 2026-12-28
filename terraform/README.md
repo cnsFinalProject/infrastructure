@@ -79,6 +79,7 @@ kubectl -n $cluster exec kafka-0 -- /opt/kafka/bin/kafka-broker-api-versions.sh 
 
 - Kafka는 로컬과 같은 Apache Kafka 3.9.1이다. Dev는 AZ `a` · gp3 `20Gi`, Prod는 AZ `b` · gp3 `30Gi`의 단일 KRaft 브로커를 사용한다. 같은 네임스페이스에서 `kafka:9092`로 연결한다. 내부 평문 통신이며 브로커 장애 시 서비스가 중단된다. 운영 전 복제, TLS와 접근 제어를 별도로 검토한다. 기존 볼륨을 다시 쓰려면 원래 KRaft ID와 PVC를 유지한다.
 - `t3.medium` 워커는 ENI Trunking(Security Groups for Pods)을 지원하지 않으므로 AI DB 접근은 Secrets Manager(`baroborrow/{env}/ai`) Pod Identity 최소 권한 격리와 Kubernetes NetworkPolicy로 분리한다. 문서 서비스는 같은 네임스페이스에 `document-service` ServiceAccount를 만들어 사용한다. 서비스 코드와 DB 자격 증명, 애플리케이션 배포, Argo CD 및 모니터링 설치는 별도 작업이다.
+- `document-service` 배포 시 `terraform/aws`에서 `terraform output buckets`를 실행해 `contracts` 버킷 이름을 확인하고 `STORAGE_BUCKET` 환경 변수에 주입한다.
 - 외부 모의 금융(오픈뱅킹·모의 은행)은 `enable_mock_finance = true`일 때 독립 VPC 2개·EC2 및 VPC Peering이 함께 구성된다. 관리자 웹은 CloudFront 기본 도메인을 사용하며 빌드 산출물을 별도 업로드한다.
 
 ### 4. Gateway 외부 공개

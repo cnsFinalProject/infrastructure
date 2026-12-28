@@ -234,8 +234,10 @@ done
 [ -n "$jdk" ] || { echo 'JDK 21 이상을 찾지 못했다. JAVA_HOME을 JDK 21 폴더로 맞춘다'; exit 1; }
 export JAVA_HOME=$jdk
 
-# local-init은 1회 실행 후 종료(restart: "no")되므로 --wait 대상에서 제외하고 상시 컨테이너만 대기한다
-docker compose up -d --wait mariadb mariadb-openbank mariadb-bank postgres-ai valkey broker || { echo 'Compose를 띄우지 못했다. docker compose ps로 상태를 본다'; exit 1; }
+# local-init·silo-init은 1회 실행 후 종료되므로 --wait 대상에서 제외하고 상시 컨테이너만 대기한다
+docker compose up -d --wait mariadb mariadb-openbank mariadb-bank postgres-ai valkey broker silo || { echo 'Compose를 띄우지 못했다. docker compose ps로 상태를 본다'; exit 1; }
+# document-service 기동 전에 Silo contracts 버킷 생성 및 버전 관리 활성화를 완료한다
+docker compose up --no-deps --exit-code-from silo-init silo-init || { echo 'Silo contracts 버킷 초기화에 실패했다. docker compose logs silo-init으로 확인한다'; exit 1; }
 mkdir -p logs
 started=
 built=
