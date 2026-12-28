@@ -17,3 +17,6 @@ operator_cidrs = []
 
 # 웹 앱에서 차용증 PDF를 직접 다운로드할 경우 실제 운영 출처를 지정한다.
 # contracts_cors_allowed_origins = ["https://app.example.com"]
+
+# Dev와 같은 AWS 계정을 공유해 GitHub OIDC 공급자가 이미 존재하는 경우 false로 지정한다.
+create_github_oidc_provider = false
