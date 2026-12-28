@@ -94,13 +94,14 @@ run "dev_layout" {
       length(aws_vpc_peering_connection.openbanking_to_bank) == 1 &&
       !contains(keys(aws_ecr_repository.service), "common") &&
       length(aws_iam_openid_connect_provider.github) == 1 &&
-      aws_iam_role.gh_ecr_push.name == "baroborrow-dev-gh-ecr-push" &&
+      length(aws_iam_role.gh_ecr_push) == 10 &&
+      aws_iam_role.gh_ecr_push["user-service"].name == "baroborrow-dev-gh-ecr-user-service" &&
       aws_iam_role.gh_admin_web.name == "baroborrow-dev-gh-admin-web" &&
       length(aws_iam_role.gh_mock_ssm) == 2 &&
       aws_iam_role.gh_mock_ssm["openbanking"].name == "baroborrow-dev-gh-mock-openbanking-ssm" &&
       aws_iam_role.gh_mock_ssm["bank"].name == "baroborrow-dev-gh-mock-bank-ssm"
     )
-    error_message = "Dev v2 환경의 앱 시크릿 8개, KMS RSA 2048 키, 외부 모의 금융 EC2 2대(t3.medium), Peering 및 GitHub OIDC 배포 Role 4개를 확인하세요."
+    error_message = "Dev v2 환경의 앱 시크릿 8개, KMS RSA 2048 키, 외부 모의 금융 EC2 2대(t3.medium), Peering 및 GitHub OIDC 서비스별 배포 Role을 확인하세요."
   }
 }
 

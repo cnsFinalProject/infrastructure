@@ -5,9 +5,24 @@ variable "create_github_oidc_provider" {
 }
 
 locals {
-  github_org      = "cnsFinalProject"
+  # GitHub 저장소별 use_immutable_subject=true 설정에 맞춰 조직@ID/저장소@ID 형식을 사용한다.
+  github_org_sub  = "cnsFinalProject@356099848"
   github_branch   = local.is_prod ? "main" : "develop"
   github_oidc_arn = var.create_github_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : "arn:aws:iam::${var.account_id}:oidc-provider/token.actions.githubusercontent.com"
+
+  github_repo_ids = {
+    "gateway-service"      = "1488141314"
+    "user-service"         = "1488142116"
+    "contract-service"     = "1488142187"
+    "document-service"     = "1488139183"
+    "trade-service"        = "1488142234"
+    "notification-service" = "1488142288"
+    "admin-service"        = "1488142343"
+    "ai-service"           = "1488142415"
+    "bank-service"         = "1488142532"
+    "open-banking-service" = "1488142477"
+    "FrontEnd-Admin"       = "1489431313"
+  }
 
   # 모의 금융 EC2 키 -> GitHub 저장소명 1:1 매핑 (서로의 EC2에 SSM 명령 실행 차단)
   mock_finance_repos = {
@@ -23,10 +38,10 @@ resource "aws_iam_openid_connect_provider" "github" {
   client_id_list = ["sts.amazonaws.com"]
 }
 
-# 2-1. 서비스 Docker 이미지 ECR 푸시 전용 Role (백엔드 10개 저장소 지정 브랜치만 StringEquals 허용)
-# 참고: 조직 OIDC 설정에 immutable subject(@ID)가 활성화된 경우 cd-2 첫 실행 시 sub 클레임 형식을 확인한다.
+# 2-1. 서비스별 Docker 이미지 ECR 푸시 전용 Role (저장소 <-> ECR 리포지토리 1:1 격리)
 resource "aws_iam_role" "gh_ecr_push" {
-  name = "${local.name}-gh-ecr-push"
+  for_each = aws_ecr_repository.service
+  name     = "${local.name}-gh-ecr-${each.key}"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -36,10 +51,7 @@ resource "aws_iam_role" "gh_ecr_push" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = [
-            for svc in sort(keys(aws_ecr_repository.service)) :
-            "repo:${local.github_org}/${svc}:ref:refs/heads/${local.github_branch}"
-          ]
+          "token.actions.githubusercontent.com:sub" = "repo:${local.github_org_sub}/${each.key}@${local.github_repo_ids[each.key]}:ref:refs/heads/${local.github_branch}"
         }
       }
     }]
@@ -47,8 +59,9 @@ resource "aws_iam_role" "gh_ecr_push" {
 }
 
 resource "aws_iam_role_policy" "gh_ecr_push" {
-  name = "ecr-push"
-  role = aws_iam_role.gh_ecr_push.id
+  for_each = aws_ecr_repository.service
+  name     = "ecr-push"
+  role     = aws_iam_role.gh_ecr_push[each.key].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -67,7 +80,7 @@ resource "aws_iam_role_policy" "gh_ecr_push" {
           "ecr:PutImage",
           "ecr:UploadLayerPart"
         ]
-        Resource = [for repo in aws_ecr_repository.service : repo.arn]
+        Resource = each.value.arn
       }
     ]
   })
@@ -85,7 +98,7 @@ resource "aws_iam_role" "gh_admin_web" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:${local.github_org}/FrontEnd-Admin:ref:refs/heads/${local.github_branch}"
+          "token.actions.githubusercontent.com:sub" = "repo:${local.github_org_sub}/FrontEnd-Admin@${local.github_repo_ids["FrontEnd-Admin"]}:ref:refs/heads/${local.github_branch}"
         }
       }
     }]
@@ -130,7 +143,7 @@ resource "aws_iam_role" "gh_mock_ssm" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:${local.github_org}/${each.value}:ref:refs/heads/${local.github_branch}"
+          "token.actions.githubusercontent.com:sub" = "repo:${local.github_org_sub}/${each.value}@${local.github_repo_ids[each.value]}:ref:refs/heads/${local.github_branch}"
         }
       }
     }]
@@ -163,7 +176,7 @@ resource "aws_iam_role_policy" "gh_mock_ssm" {
 
 output "github_deploy_roles" {
   value = {
-    ecr_push  = aws_iam_role.gh_ecr_push.arn
+    ecr_push  = { for k, role in aws_iam_role.gh_ecr_push : k => role.arn }
     admin_web = aws_iam_role.gh_admin_web.arn
     mock_ssm  = { for k, role in aws_iam_role.gh_mock_ssm : k => role.arn }
   }
