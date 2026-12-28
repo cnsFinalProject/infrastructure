@@ -1,0 +1,244 @@
+name: Service ECR CD
+
+on:
+  workflow_call:
+    inputs:
+      service-name:
+        description: "ECR 리포지토리 및 IAM Role과 일치하는 서비스 이름 (예: user-service)"
+        required: true
+        type: string
+      environment:
+        description: "배포 환경 (현재 dev 전용; prod는 Dev 검증 digest 승격 워크플로로 분리)"
+        required: false
+        default: dev
+        type: string
+      aws-account-id:
+        description: "배포 대상 AWS 계정 ID 12자리 (조직/저장소 vars.AWS_ACCOUNT_ID 전달 권장)"
+        required: true
+        type: string
+      build-type:
+        description: "빌드 방식 (java 또는 dockerfile)"
+        required: false
+        default: java
+        type: string
+      use-default-java-image:
+        description: "자체 Dockerfile이 없을 때 infrastructure/docker/java/Dockerfile로 실행 JAR 이미지를 빌드합니다."
+        required: false
+        default: true
+        type: boolean
+      run-tests:
+        description: "Java 빌드 시 테스트 포함 여부 (false면 bootJar만 수행)"
+        required: false
+        default: false
+        type: boolean
+    outputs:
+      image-uri:
+        description: "푸시된 ECR 이미지 URI (<registry>/<repo>:<sha>)"
+        value: ${{ jobs.push.outputs.image-uri }}
+      image-tag:
+        description: "푸시된 불변 이미지 태그 (커밋 SHA)"
+        value: ${{ jobs.push.outputs.image-tag }}
+      image-digest:
+        description: "푸시된 이미지 다이제스트 (sha256:...)"
+        value: ${{ jobs.push.outputs.image-digest }}
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  push:
+    name: Build & Push ECR (${{ inputs.service-name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency:
+      group: service-cd-${{ inputs.environment }}-${{ inputs.service-name }}-${{ github.sha }}
+      cancel-in-progress: false
+    outputs:
+      image-uri: ${{ steps.publish.outputs.image-uri }}
+      image-tag: ${{ steps.publish.outputs.image-tag }}
+      image-digest: ${{ steps.publish.outputs.image-digest }}
+    steps:
+      - name: 입력값 · 호출 저장소 · 브랜치 검증
+        id: validate
+        env:
+          SERVICE_NAME: ${{ inputs.service-name }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          AWS_ACCOUNT_ID: ${{ inputs.aws-account-id }}
+          BUILD_TYPE: ${{ inputs.build-type }}
+          CALLER_REPO: ${{ github.repository }}
+          CALLER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$SERVICE_NAME" in
+            gateway-service|user-service|contract-service|document-service|trade-service|notification-service|admin-service|ai-service|bank-service|open-banking-service) ;;
+            *)
+              echo "::error::허용되지 않은 service-name입니다: $SERVICE_NAME"
+              exit 1
+              ;;
+          esac
+          case "$ENVIRONMENT" in
+            dev) expected_branch="develop" ;;
+            *)
+              echo "::error::현재 reusable-service-cd.yml은 dev 빌드·푸시 전용입니다. prod는 Dev에서 검증한 digest를 승격하는 별도 워크플로로 배포하세요. (입력값: $ENVIRONMENT)"
+              exit 1
+              ;;
+          esac
+          if [[ "$CALLER_REPO" != "cnsFinalProject/${SERVICE_NAME}" ]]; then
+            echo "::error::호출 저장소($CALLER_REPO)가 service-name(cnsFinalProject/${SERVICE_NAME})과 일치하지 않습니다."
+            exit 1
+          fi
+          if [[ "$CALLER_REF" != "refs/heads/${expected_branch}" ]]; then
+            echo "::error::${ENVIRONMENT} 배포는 refs/heads/${expected_branch} 브랜치에서만 실행할 수 있습니다. (현재: $CALLER_REF)"
+            exit 1
+          fi
+          if ! [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::aws-account-id는 12자리 숫자여야 합니다."
+            exit 1
+          fi
+          case "$BUILD_TYPE" in
+            java|dockerfile) ;;
+            *)
+              echo "::error::build-type은 java 또는 dockerfile만 허용됩니다: $BUILD_TYPE"
+              exit 1
+              ;;
+          esac
+          echo "role-arn=arn:aws:iam::${AWS_ACCOUNT_ID}:role/baroborrow-${ENVIRONMENT}-gh-ecr-${SERVICE_NAME}" >> "$GITHUB_OUTPUT"
+          echo "ecr-repo=baroborrow-${ENVIRONMENT}/${SERVICE_NAME}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: AWS OIDC 자격 증명 발급
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.validate.outputs.role-arn }}
+          role-session-name: gh-ecr-${{ inputs.service-name }}-${{ github.run_id }}
+
+      - name: AWS ECR 로그인
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+      - name: 동일 SHA 이미지 기존 존재 여부 확인 (IMMUTABLE 멱등 처리)
+        id: existing
+        env:
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          ECR_REPO: ${{ steps.validate.outputs.ecr-repo }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          resp="$(aws ecr batch-get-image \
+            --region ap-northeast-2 \
+            --repository-name "$ECR_REPO" \
+            --image-ids "imageTag=${IMAGE_TAG}" \
+            --output json)"
+          digest="$(printf '%s' "$resp" | jq -r '.images[0].imageId.imageDigest // empty')"
+          failure_code="$(printf '%s' "$resp" | jq -r '.failures[0].failureCode // empty')"
+
+          if [[ -n "$digest" ]]; then
+            if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::예상치 못한 ECR 다이제스트 형식입니다: $digest"
+              exit 1
+            fi
+            echo "이미 푸시된 불변 태그입니다: ${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG} (${digest})"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          elif [[ "$failure_code" == "ImageNotFound" ]]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "digest=" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::ECR 이미지 조회에 실패했습니다 (failureCode=${failure_code:-unknown})."
+            exit 1
+          fi
+
+      - name: Java 21 설정
+        if: ${{ steps.existing.outputs.exists != 'true' && inputs.build-type == 'java' }}
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Gradle 실행 JAR 빌드
+        if: ${{ steps.existing.outputs.exists != 'true' && inputs.build-type == 'java' }}
+        env:
+          RUN_TESTS: ${{ inputs.run-tests }}
+        run: |
+          set -euo pipefail
+          if [[ "$RUN_TESTS" == "true" ]]; then
+            bash ./gradlew --no-daemon build
+          else
+            bash ./gradlew --no-daemon bootJar
+          fi
+
+      - name: 공통 Java Dockerfile 가져오기
+        if: ${{ steps.existing.outputs.exists != 'true' && inputs.build-type == 'java' && inputs.use-default-java-image && hashFiles('Dockerfile') == '' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .service-cd-infrastructure
+          sparse-checkout: docker/java
+          persist-credentials: false
+
+      - name: Docker 빌드 및 ECR 푸시
+        id: publish
+        env:
+          ALREADY_EXISTS: ${{ steps.existing.outputs.exists }}
+          EXISTING_DIGEST: ${{ steps.existing.outputs.digest }}
+          ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          ECR_REPO: ${{ steps.validate.outputs.ecr-repo }}
+          IMAGE_TAG: ${{ github.sha }}
+          BUILD_TYPE: ${{ inputs.build-type }}
+          USE_DEFAULT_JAVA_IMAGE: ${{ inputs.use-default-java-image }}
+        run: |
+          set -euo pipefail
+          image_uri="${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG}"
+
+          if [[ "$ALREADY_EXISTS" == "true" ]]; then
+            digest="$EXISTING_DIGEST"
+          else
+            if [[ -f Dockerfile ]]; then
+              docker build --platform linux/amd64 --tag "$image_uri" .
+            elif [[ "$BUILD_TYPE" == "java" && "$USE_DEFAULT_JAVA_IMAGE" == "true" ]]; then
+              jar_path="build/libs/app.jar"
+              if [[ ! -s "$jar_path" ]]; then
+                echo "::error file=build.gradle::공통 이미지에 필요한 실행 JAR가 없습니다. bootJar의 archiveFileName을 app.jar로 지정해 주세요."
+                exit 1
+              fi
+              docker_context="$(mktemp -d)"
+              trap 'rm -rf -- "$docker_context"' EXIT
+              cp "$jar_path" "$docker_context/app.jar"
+              docker build --platform linux/amd64 --file .service-cd-infrastructure/docker/java/Dockerfile --tag "$image_uri" "$docker_context"
+            else
+              echo "::error::빌드에 사용할 Dockerfile을 찾지 못했습니다."
+              exit 1
+            fi
+
+            docker push "$image_uri"
+
+            # 푸시 직후 ECR에서 불변 태그의 sha256 다이제스트를 직접 재조회해 검증한다.
+            digest="$(aws ecr batch-get-image \
+              --region ap-northeast-2 \
+              --repository-name "$ECR_REPO" \
+              --image-ids "imageTag=${IMAGE_TAG}" \
+              --query 'images[0].imageId.imageDigest' \
+              --output text)"
+            if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::푸시된 이미지의 sha256 다이제스트를 확인하지 못했습니다: $digest"
+              exit 1
+            fi
+          fi
+
+          echo "image-uri=${image_uri}" >> "$GITHUB_OUTPUT"
+          echo "image-tag=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "image-digest=${digest}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### ECR 이미지 푸시 완료"
+            echo "- **URI**: \`${image_uri}\`"
+            echo "- **Digest**: \`${digest}\`"
+            echo "- **재사용(기존 SHA)**: \`${ALREADY_EXISTS}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
