@@ -92,9 +92,16 @@ run "dev_layout" {
       alltrue([for inst in aws_instance.mock_finance : inst.instance_type == "t3.medium"]) &&
       length(aws_vpc_peering_connection.main_to_mock) == 2 &&
       length(aws_vpc_peering_connection.openbanking_to_bank) == 1 &&
-      !contains(keys(aws_ecr_repository.service), "common")
+      !contains(keys(aws_ecr_repository.service), "common") &&
+      length(aws_iam_openid_connect_provider.github) == 1 &&
+      length(aws_iam_role.gh_ecr_push) == 10 &&
+      aws_iam_role.gh_ecr_push["user-service"].name == "baroborrow-dev-gh-ecr-user-service" &&
+      aws_iam_role.gh_admin_web.name == "baroborrow-dev-gh-admin-web" &&
+      length(aws_iam_role.gh_mock_ssm) == 2 &&
+      aws_iam_role.gh_mock_ssm["openbanking"].name == "baroborrow-dev-gh-mock-openbanking-ssm" &&
+      aws_iam_role.gh_mock_ssm["bank"].name == "baroborrow-dev-gh-mock-bank-ssm"
     )
-    error_message = "Dev v2 환경의 앱 시크릿 8개, KMS RSA 2048 키, 외부 모의 금융 EC2 2대(t3.medium) 및 Peering을 확인하세요."
+    error_message = "Dev v2 환경의 앱 시크릿 8개, KMS RSA 2048 키, 외부 모의 금융 EC2 2대(t3.medium), Peering 및 GitHub OIDC 서비스별 배포 Role을 확인하세요."
   }
 }
 
@@ -102,8 +109,14 @@ run "prod_layout" {
   command = plan
 
   variables {
-    environment         = "prod"
-    enable_mock_finance = false
+    environment                 = "prod"
+    enable_mock_finance         = false
+    create_github_oidc_provider = false
+  }
+
+  assert {
+    condition     = length(aws_iam_openid_connect_provider.github) == 0
+    error_message = "같은 계정에 이미 OIDC 공급자가 있을 때 create_github_oidc_provider = false면 공급자를 중복 생성하지 않아야 합니다."
   }
 
   assert {
@@ -141,7 +154,8 @@ run "prod_layout" {
       aws_elasticache_replication_group.valkey.automatic_failover_enabled &&
       length(aws_secretsmanager_secret.app) == 8 &&
       length(aws_instance.mock_finance) == 0 &&
-      length(aws_iam_instance_profile.mock_finance) == 0
+      length(aws_iam_instance_profile.mock_finance) == 0 &&
+      length(aws_iam_role.gh_mock_ssm) == 0
     )
     error_message = "Prod 환경의 Multi-AZ MariaDB(db.t4g.medium), AI db.t4g.medium, Valkey 8.1(cache.t4g.small 2노드 Multi-AZ) 및 보안 구성을 확인하세요."
   }
