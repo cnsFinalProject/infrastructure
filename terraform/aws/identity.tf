@@ -118,7 +118,7 @@ resource "aws_iam_role_policy" "document" {
     Statement = [
       {
         Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
+        Action   = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
         Resource = "${aws_s3_bucket.private["contracts"].arn}/*"
       },
       {

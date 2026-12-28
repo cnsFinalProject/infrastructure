@@ -31,6 +31,19 @@ variable "environment" {
   }
 }
 
+variable "contracts_cors_allowed_origins" {
+  description = "차용증 PDF를 직접 다운로드할 수 있는 웹 출처 목록"
+  type        = set(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for origin in var.contracts_cors_allowed_origins : can(regex("^https?://[^/*\\s]+$", origin))
+    ])
+    error_message = "웹 출처에는 HTTP 또는 HTTPS 스킴, 호스트와 선택적 포트만 입력하세요. 경로, 와일드카드와 공백은 허용하지 않습니다."
+  }
+}
+
 variable "operator_cidrs" {
   description = "EKS API 접근을 허용할 운영자 공인 IPv4 CIDR 목록. 빈 목록은 VPC 내부 전용"
   type        = set(string)

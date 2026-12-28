@@ -9,8 +9,43 @@ run "dev_layout" {
   command = plan
 
   variables {
-    environment         = "dev"
-    enable_mock_finance = true
+    environment                    = "dev"
+    enable_mock_finance            = true
+    contracts_cors_allowed_origins = ["http://localhost:8081"]
+  }
+
+  # 계획 단계에서 정책을 평가할 수 있도록 버킷과 서명 키의 ARN을 지정한다.
+  override_resource {
+    target          = aws_s3_bucket.private["contracts"]
+    override_during = plan
+    values = {
+      arn = "arn:aws:s3:::baroborrow-dev-000000000000-contracts"
+    }
+  }
+
+  override_resource {
+    target          = aws_kms_key.document_signing
+    override_during = plan
+    values = {
+      arn = "arn:aws:kms:ap-northeast-2:000000000000:key/00000000-0000-0000-0000-000000000000"
+    }
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_role_policy.document.policy).Statement :
+      statement.Effect == "Allow" && statement.Resource == "${aws_s3_bucket.private["contracts"].arn}/*" &&
+      contains(statement.Action, "s3:GetObjectVersion")
+    ])
+    error_message = "문서 서비스에 차용증 PDF의 특정 버전을 조회할 권한이 필요합니다."
+  }
+
+  assert {
+    condition = length(aws_s3_bucket_cors_configuration.contracts) == 1 && anytrue([
+      for rule in aws_s3_bucket_cors_configuration.contracts[0].cors_rule :
+      contains(rule.allowed_methods, "GET") && contains(rule.allowed_origins, "http://localhost:8081")
+    ])
+    error_message = "개발 환경에서 Expo 웹 로컬 출처의 차용증 PDF GET 요청을 허용해야 합니다."
   }
 
   assert {
@@ -79,6 +114,11 @@ run "prod_layout" {
   variables {
     environment         = "prod"
     enable_mock_finance = false
+  }
+
+  assert {
+    condition     = length(aws_s3_bucket_cors_configuration.contracts) == 0
+    error_message = "운영 환경에서 허용 출처를 지정하지 않으면 차용증 버킷에 CORS 구성을 생성하지 않아야 합니다."
   }
 
   assert {
