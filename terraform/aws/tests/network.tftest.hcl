@@ -157,7 +157,7 @@ run "document_iam_policy" {
   variables {
     environment                    = "dev"
     enable_mock_finance            = false
-    contracts_cors_allowed_origins = ["http://localhost:8081", "https://[::1]:8081"]
+    contracts_cors_allowed_origins = ["http://localhost:8081", "https://app.example.com", "https://[::1]:8081"]
   }
 
   assert {

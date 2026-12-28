@@ -142,7 +142,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-  # Silo 기동 직후 contracts 버킷을 생성하고 버전 관리를 켠다(이미 있으면 유지하고 종료)
+  # Silo 기동 직후 contracts · signatures 버킷을 생성하고 버전 관리를 켠다(이미 있으면 유지하고 종료)
   silo-init:
     image: pgsty/silo:RELEASE.2026-12-07T07-00-00Z
     restart: on-failure
@@ -157,9 +157,11 @@ services:
       - |
         mc_bin="$$(command -v mcli || command -v mc)"
         "$$mc_bin" alias set local http://silo:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
-        "$$mc_bin" mb --ignore-existing local/contracts
-        "$$mc_bin" version enable local/contracts
-        "$$mc_bin" version info local/contracts
+        for bucket in contracts signatures; do
+          "$$mc_bin" mb --ignore-existing "local/$$bucket"
+          "$$mc_bin" version enable "local/$$bucket"
+          "$$mc_bin" version info "local/$$bucket"
+        done
 volumes:
   mariadb-data:
   openbank-data:
