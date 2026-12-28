@@ -4,42 +4,42 @@ on:
   workflow_call:
     inputs:
       service-name:
-        description: ECR 리포지토리 및 IAM Role과 일치하는 서비스 이름 (예: user-service)
+        description: "ECR 리포지토리 및 IAM Role과 일치하는 서비스 이름 (예: user-service)"
         required: true
         type: string
       environment:
-        description: 배포 환경 (dev 또는 prod)
+        description: "배포 환경 (현재 dev 전용; prod는 Dev 검증 digest 승격 워크플로로 분리)"
         required: false
         default: dev
         type: string
       aws-account-id:
-        description: 배포 대상 AWS 계정 ID 12자리 (조직/저장소 vars.AWS_ACCOUNT_ID 전달 권장)
+        description: "배포 대상 AWS 계정 ID 12자리 (조직/저장소 vars.AWS_ACCOUNT_ID 전달 권장)"
         required: true
         type: string
       build-type:
-        description: 빌드 방식 (java 또는 dockerfile)
+        description: "빌드 방식 (java 또는 dockerfile)"
         required: false
         default: java
         type: string
       use-default-java-image:
-        description: 자체 Dockerfile이 없을 때 infrastructure/docker/java/Dockerfile로 실행 JAR 이미지를 빌드합니다.
+        description: "자체 Dockerfile이 없을 때 infrastructure/docker/java/Dockerfile로 실행 JAR 이미지를 빌드합니다."
         required: false
         default: true
         type: boolean
       run-tests:
-        description: Java 빌드 시 테스트 포함 여부 (false면 bootJar만 수행)
+        description: "Java 빌드 시 테스트 포함 여부 (false면 bootJar만 수행)"
         required: false
         default: false
         type: boolean
     outputs:
       image-uri:
-        description: 푸시된 ECR 이미지 URI (<registry>/<repo>:<sha>)
+        description: "푸시된 ECR 이미지 URI (<registry>/<repo>:<sha>)"
         value: ${{ jobs.push.outputs.image-uri }}
       image-tag:
-        description: 푸시된 불변 이미지 태그 (커밋 SHA)
+        description: "푸시된 불변 이미지 태그 (커밋 SHA)"
         value: ${{ jobs.push.outputs.image-tag }}
       image-digest:
-        description: 푸시된 이미지 다이제스트 (sha256:...)
+        description: "푸시된 이미지 다이제스트 (sha256:...)"
         value: ${{ jobs.push.outputs.image-digest }}
 
 permissions:
@@ -79,9 +79,8 @@ jobs:
           esac
           case "$ENVIRONMENT" in
             dev) expected_branch="develop" ;;
-            prod) expected_branch="main" ;;
             *)
-              echo "::error::environment는 dev 또는 prod만 허용됩니다: $ENVIRONMENT"
+              echo "::error::현재 reusable-service-cd.yml은 dev 빌드·푸시 전용입니다. prod는 Dev에서 검증한 digest를 승격하는 별도 워크플로로 배포하세요. (입력값: $ENVIRONMENT)"
               exit 1
               ;;
           esac
