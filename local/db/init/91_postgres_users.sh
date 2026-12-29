@@ -8,6 +8,8 @@ set -euo pipefail
 psql -v ON_ERROR_STOP=1 -v pw="$APP_DB_PASSWORD" --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 CREATE ROLE ai_app LOGIN PASSWORD :'pw';
 CREATE ROLE ai_adm LOGIN PASSWORD :'pw';
+-- 주인을 넘기고 기본 권한을 바꾸려면 실행 계정이 ai_adm 역할에 들어 있어야 한다. 슈퍼유저가 아닌 RDS 관리 계정에 필요하다
+GRANT ai_adm TO CURRENT_USER;
 REVOKE ALL ON DATABASE ai_db FROM PUBLIC;
 GRANT CONNECT ON DATABASE ai_db TO ai_app, ai_adm;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
