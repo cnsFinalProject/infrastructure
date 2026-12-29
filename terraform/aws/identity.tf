@@ -18,7 +18,7 @@ locals {
 }
 
 resource "aws_iam_role" "pod" {
-  for_each = setunion(toset(["alb", "scaler", "ebs"]), toset(keys(local.app_services)))
+  for_each = setunion(toset(["alb", "scaler", "ebs", "eso"]), toset(keys(local.app_services)))
   name     = "${local.name}-${each.key}"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -105,6 +105,27 @@ resource "aws_iam_role_policy" "app_secrets" {
       Effect   = "Allow"
       Action   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
       Resource = [for secret_key in each.value : aws_secretsmanager_secret.app[secret_key].arn]
+    }]
+  })
+}
+
+# External Secrets Operator: 앱 시크릿 8개만 읽기 전용 동기화 (RDS 마스터 시크릿 제외)
+resource "aws_eks_pod_identity_association" "eso" {
+  cluster_name    = aws_eks_cluster.this.name
+  namespace       = "external-secrets"
+  service_account = "external-secrets"
+  role_arn        = aws_iam_role.pod["eso"].arn
+}
+
+resource "aws_iam_role_policy" "eso_secrets" {
+  name = "external-secrets-read"
+  role = aws_iam_role.pod["eso"].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
+      Resource = [for secret in aws_secretsmanager_secret.app : secret.arn]
     }]
   })
 }

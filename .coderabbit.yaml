@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: ko-KR
+tone_instructions: "infrastructure의 변경에서 문제가 발생하는 조건, 관련 근거와 수정 후 확인 방법을 한국어로 간결하게 제시한다."
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - "^develop$"
+      - "^main$"
+  path_instructions:
+    - path: "terraform/**"
+      instructions: >-
+        IAM 역할·정책의 최소 권한 원칙, OIDC 신뢰 조건(sub·aud·job_workflow_ref), 네트워크·보안 그룹 개방 범위,
+        Secrets Manager·KMS·S3 암호화 설정 및 Dev/Prod 환경 분리 일관성을 확인한다.
+        실제 비밀번호·토큰·개인키·상태 파일이 포함되지 않았는지 점검한다.
+    - path: "deploy/**"
+      instructions: >-
+        Kubernetes Deployment의 비루트 securityContext, 헬스체크 프로브, ConfigMap·ExternalSecret 참조와
+        환경별(dev/prod) 오버레이 분리를 확인한다. 평문 자격증명이 매니페스트에 포함되지 않았는지 점검한다.
+    - path: ".github/workflows/**"
+      instructions: >-
+        GitHub Actions의 최소 permissions, 외부 액션 커밋 SHA 고정, 빌드와 배포 권한 분리 및
+        브랜치·저장소 검증 누락 여부를 확인한다.
+    - path: "**/*.{sh,ps1,yaml,yml}"
+      instructions: >-
+        로컬 스크립트와 Compose 설정이 macOS(BSD 유틸리티·Bash 3.2)와 Windows(Git Bash) 양쪽에서 동작하는지,
+        UTF-8(BOM 없음)·LF 줄바꿈을 유지하는지 확인한다.
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - "README.md"
+      - "terraform/README.md"
+      - "deploy/base/README.md"
