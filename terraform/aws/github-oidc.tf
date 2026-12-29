@@ -50,8 +50,9 @@ resource "aws_iam_role" "gh_ecr_push" {
       Action    = "sts:AssumeRoleWithWebIdentity"
       Condition = {
         StringEquals = {
-          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:${local.github_org_sub}/${each.key}@${local.github_repo_ids[each.key]}:ref:refs/heads/${local.github_branch}"
+          "token.actions.githubusercontent.com:aud"              = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub"              = "repo:${local.github_org_sub}/${each.key}@${local.github_repo_ids[each.key]}:ref:refs/heads/${local.github_branch}"
+          "token.actions.githubusercontent.com:job_workflow_ref" = "cnsFinalProject/infrastructure/.github/workflows/reusable-service-cd.yml@refs/heads/${local.github_branch}"
         }
       }
     }]
@@ -142,8 +143,9 @@ resource "aws_iam_role" "gh_mock_ssm" {
       Action    = "sts:AssumeRoleWithWebIdentity"
       Condition = {
         StringEquals = {
-          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:${local.github_org_sub}/${each.value}@${local.github_repo_ids[each.value]}:ref:refs/heads/${local.github_branch}"
+          "token.actions.githubusercontent.com:aud"              = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub"              = "repo:${local.github_org_sub}/${each.value}@${local.github_repo_ids[each.value]}:ref:refs/heads/${local.github_branch}"
+          "token.actions.githubusercontent.com:job_workflow_ref" = "cnsFinalProject/infrastructure/.github/workflows/reusable-mock-ssm-cd.yml@refs/heads/${local.github_branch}"
         }
       }
     }]
