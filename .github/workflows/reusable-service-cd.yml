@@ -27,9 +27,9 @@ on:
         default: true
         type: boolean
       run-tests:
-        description: "Java 빌드 시 테스트 포함 여부 (false면 bootJar만 수행)"
+        description: "Java 빌드 시 테스트 포함 여부 (기본 true: 테스트 통과 후에만 ECR 푸시)"
         required: false
-        default: false
+        default: true
         type: boolean
     outputs:
       image-uri:
@@ -42,22 +42,17 @@ on:
         description: "푸시된 이미지 다이제스트 (sha256:...)"
         value: ${{ jobs.push.outputs.image-digest }}
 
-permissions:
-  id-token: write
-  contents: read
-
 jobs:
-  push:
-    name: Build & Push ECR (${{ inputs.service-name }})
+  # 1단계: AWS 권한(id-token) 없이 테스트·빌드·이미지 패키징만 수행
+  build:
+    name: Build & Package (${{ inputs.service-name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    concurrency:
-      group: service-cd-${{ inputs.environment }}-${{ inputs.service-name }}-${{ github.sha }}
-      cancel-in-progress: false
+    permissions:
+      contents: read
     outputs:
-      image-uri: ${{ steps.publish.outputs.image-uri }}
-      image-tag: ${{ steps.publish.outputs.image-tag }}
-      image-digest: ${{ steps.publish.outputs.image-digest }}
+      role-arn: ${{ steps.validate.outputs.role-arn }}
+      ecr-repo: ${{ steps.validate.outputs.ecr-repo }}
     steps:
       - name: 입력값 · 호출 저장소 · 브랜치 검증
         id: validate
@@ -110,11 +105,91 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Java 21 설정
+        if: ${{ inputs.build-type == 'java' }}
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Gradle 테스트 및 실행 JAR 빌드
+        if: ${{ inputs.build-type == 'java' }}
+        env:
+          RUN_TESTS: ${{ inputs.run-tests }}
+        run: |
+          set -euo pipefail
+          if [[ "$RUN_TESTS" == "true" ]]; then
+            bash ./gradlew --no-daemon build
+          else
+            bash ./gradlew --no-daemon bootJar
+          fi
+
+      - name: 공통 Java Dockerfile 가져오기
+        if: ${{ inputs.build-type == 'java' && inputs.use-default-java-image && hashFiles('Dockerfile') == '' }}
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .service-cd-infrastructure
+          sparse-checkout: docker/java
+          persist-credentials: false
+
+      - name: Docker 이미지 빌드 및 아티팩트 패키징
+        env:
+          BUILD_TYPE: ${{ inputs.build-type }}
+          USE_DEFAULT_JAVA_IMAGE: ${{ inputs.use-default-java-image }}
+        run: |
+          set -euo pipefail
+          local_tag="baroborrow-build:tmp"
+          if [[ -f Dockerfile ]]; then
+            docker build --platform linux/amd64 --tag "$local_tag" .
+          elif [[ "$BUILD_TYPE" == "java" && "$USE_DEFAULT_JAVA_IMAGE" == "true" ]]; then
+            jar_path="build/libs/app.jar"
+            if [[ ! -s "$jar_path" ]]; then
+              echo "::error file=build.gradle::공통 이미지에 필요한 실행 JAR가 없습니다. bootJar의 archiveFileName을 app.jar로 지정해 주세요."
+              exit 1
+            fi
+            docker_context="$(mktemp -d)"
+            trap 'rm -rf -- "$docker_context"' EXIT
+            cp "$jar_path" "$docker_context/app.jar"
+            docker build --platform linux/amd64 --file .service-cd-infrastructure/docker/java/Dockerfile --tag "$local_tag" "$docker_context"
+          else
+            echo "::error::빌드에 사용할 Dockerfile을 찾지 못했습니다."
+            exit 1
+          fi
+          docker save "$local_tag" | gzip > "${RUNNER_TEMP}/image.tar.gz"
+
+      - name: 빌드 이미지 아티팩트 업로드
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ecr-image-${{ inputs.service-name }}-${{ github.sha }}
+          path: ${{ runner.temp }}/image.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  # 2단계: 격리된 러너에서 소스 코드·빌드 실행 없이 AWS OIDC 인증 및 ECR 푸시만 수행
+  push:
+    name: Push ECR (${{ inputs.service-name }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      contents: read
+    concurrency:
+      group: service-cd-${{ inputs.environment }}-${{ inputs.service-name }}-${{ github.sha }}
+      cancel-in-progress: false
+    outputs:
+      image-uri: ${{ steps.publish.outputs.image-uri }}
+      image-tag: ${{ steps.publish.outputs.image-tag }}
+      image-digest: ${{ steps.publish.outputs.image-digest }}
+    steps:
       - name: AWS OIDC 자격 증명 발급
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ap-northeast-2
-          role-to-assume: ${{ steps.validate.outputs.role-arn }}
+          role-to-assume: ${{ needs.build.outputs.role-arn }}
           role-session-name: gh-ecr-${{ inputs.service-name }}-${{ github.run_id }}
 
       - name: AWS ECR 로그인
@@ -125,7 +200,7 @@ jobs:
         id: existing
         env:
           ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
-          ECR_REPO: ${{ steps.validate.outputs.ecr-repo }}
+          ECR_REPO: ${{ needs.build.outputs.ecr-repo }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -153,46 +228,21 @@ jobs:
             exit 1
           fi
 
-      - name: Java 21 설정
-        if: ${{ steps.existing.outputs.exists != 'true' && inputs.build-type == 'java' }}
-        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+      - name: 빌드 이미지 아티팩트 다운로드
+        if: ${{ steps.existing.outputs.exists != 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
+          name: ecr-image-${{ inputs.service-name }}-${{ github.sha }}
+          path: ${{ runner.temp }}
 
-      - name: Gradle 실행 JAR 빌드
-        if: ${{ steps.existing.outputs.exists != 'true' && inputs.build-type == 'java' }}
-        env:
-          RUN_TESTS: ${{ inputs.run-tests }}
-        run: |
-          set -euo pipefail
-          if [[ "$RUN_TESTS" == "true" ]]; then
-            bash ./gradlew --no-daemon build
-          else
-            bash ./gradlew --no-daemon bootJar
-          fi
-
-      - name: 공통 Java Dockerfile 가져오기
-        if: ${{ steps.existing.outputs.exists != 'true' && inputs.build-type == 'java' && inputs.use-default-java-image && hashFiles('Dockerfile') == '' }}
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: .service-cd-infrastructure
-          sparse-checkout: docker/java
-          persist-credentials: false
-
-      - name: Docker 빌드 및 ECR 푸시
+      - name: ECR 이미지 푸시 및 다이제스트 검증
         id: publish
         env:
           ALREADY_EXISTS: ${{ steps.existing.outputs.exists }}
           EXISTING_DIGEST: ${{ steps.existing.outputs.digest }}
           ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
-          ECR_REPO: ${{ steps.validate.outputs.ecr-repo }}
+          ECR_REPO: ${{ needs.build.outputs.ecr-repo }}
           IMAGE_TAG: ${{ github.sha }}
-          BUILD_TYPE: ${{ inputs.build-type }}
-          USE_DEFAULT_JAVA_IMAGE: ${{ inputs.use-default-java-image }}
         run: |
           set -euo pipefail
           image_uri="${ECR_REGISTRY}/${ECR_REPO}:${IMAGE_TAG}"
@@ -200,23 +250,8 @@ jobs:
           if [[ "$ALREADY_EXISTS" == "true" ]]; then
             digest="$EXISTING_DIGEST"
           else
-            if [[ -f Dockerfile ]]; then
-              docker build --platform linux/amd64 --tag "$image_uri" .
-            elif [[ "$BUILD_TYPE" == "java" && "$USE_DEFAULT_JAVA_IMAGE" == "true" ]]; then
-              jar_path="build/libs/app.jar"
-              if [[ ! -s "$jar_path" ]]; then
-                echo "::error file=build.gradle::공통 이미지에 필요한 실행 JAR가 없습니다. bootJar의 archiveFileName을 app.jar로 지정해 주세요."
-                exit 1
-              fi
-              docker_context="$(mktemp -d)"
-              trap 'rm -rf -- "$docker_context"' EXIT
-              cp "$jar_path" "$docker_context/app.jar"
-              docker build --platform linux/amd64 --file .service-cd-infrastructure/docker/java/Dockerfile --tag "$image_uri" "$docker_context"
-            else
-              echo "::error::빌드에 사용할 Dockerfile을 찾지 못했습니다."
-              exit 1
-            fi
-
+            gunzip -c "${RUNNER_TEMP}/image.tar.gz" | docker load
+            docker tag baroborrow-build:tmp "$image_uri"
             docker push "$image_uri"
 
             # 푸시 직후 ECR에서 불변 태그의 sha256 다이제스트를 직접 재조회해 검증한다.

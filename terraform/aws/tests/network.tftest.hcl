@@ -184,6 +184,27 @@ run "document_iam_policy" {
   }
 }
 
+run "github_oidc_trust_policy" {
+  command = apply
+
+  plan_options {
+    target = [aws_iam_role.gh_ecr_push, aws_iam_role.gh_mock_ssm]
+  }
+
+  variables {
+    environment         = "dev"
+    enable_mock_finance = true
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_iam_role.gh_ecr_push["bank-service"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:job_workflow_ref"] == "cnsFinalProject/infrastructure/.github/workflows/reusable-service-cd.yml@refs/heads/develop" &&
+      jsondecode(aws_iam_role.gh_mock_ssm["bank"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:job_workflow_ref"] == "cnsFinalProject/infrastructure/.github/workflows/reusable-mock-ssm-cd.yml@refs/heads/develop"
+    )
+    error_message = "ECR Role과 모의 금융 SSM Role은 job_workflow_ref 조건으로 서로 다른 재사용 워크플로우에 격리되어야 합니다."
+  }
+}
+
 run "reject_invalid_cors_origin" {
   command = plan
 
