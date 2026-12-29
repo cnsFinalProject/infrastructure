@@ -99,7 +99,10 @@ run "dev_layout" {
       aws_iam_role.gh_admin_web.name == "baroborrow-dev-gh-admin-web" &&
       length(aws_iam_role.gh_mock_ssm) == 2 &&
       aws_iam_role.gh_mock_ssm["openbanking"].name == "baroborrow-dev-gh-mock-openbanking-ssm" &&
-      aws_iam_role.gh_mock_ssm["bank"].name == "baroborrow-dev-gh-mock-bank-ssm"
+      aws_iam_role.gh_mock_ssm["bank"].name == "baroborrow-dev-gh-mock-bank-ssm" &&
+      aws_iam_role.pod["eso"].name == "baroborrow-dev-eso" &&
+      aws_eks_pod_identity_association.eso.namespace == "external-secrets" &&
+      aws_eks_pod_identity_association.eso.service_account == "external-secrets"
     )
     error_message = "Dev v2 환경의 앱 시크릿 8개, KMS RSA 2048 키, 외부 모의 금융 EC2 2대(t3.medium), Peering 및 GitHub OIDC 서비스별 배포 Role을 확인하세요."
   }
@@ -202,6 +205,30 @@ run "github_oidc_trust_policy" {
       jsondecode(aws_iam_role.gh_mock_ssm["bank"].assume_role_policy).Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:job_workflow_ref"] == "cnsFinalProject/infrastructure/.github/workflows/reusable-mock-ssm-cd.yml@refs/heads/develop"
     )
     error_message = "ECR Role과 모의 금융 SSM Role은 job_workflow_ref 조건으로 서로 다른 재사용 워크플로우에 격리되어야 합니다."
+  }
+}
+
+run "eso_iam_policy" {
+  command = apply
+
+  plan_options {
+    target = [aws_iam_role_policy.eso_secrets]
+  }
+
+  variables {
+    environment         = "dev"
+    enable_mock_finance = false
+  }
+
+  assert {
+    condition = alltrue([
+      for statement in jsondecode(aws_iam_role_policy.eso_secrets.policy).Statement :
+      statement.Effect == "Allow" &&
+      toset(statement.Action) == toset(["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]) &&
+      length(statement.Resource) == 8 &&
+      alltrue([for arn in statement.Resource : arn != "*"])
+    ])
+    error_message = "ESO 정책은 앱 시크릿 8개 ARN에 대한 읽기 전용 권한만 허용해야 합니다."
   }
 }
 
