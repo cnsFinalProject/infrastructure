@@ -33,6 +33,7 @@ spec:
       serviceAccountName: admin-service
       securityContext:
         runAsNonRoot: true
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -51,8 +52,60 @@ spec:
                 name: baroborrow-common-config
             - secretRef:
                 name: common-secret
-            - secretRef:
-                name: admin-secret
+          env:
+            - name: DB_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: admin-secret
+                  key: DB_HOST
+            - name: DB_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: admin-secret
+                  key: DB_PORT
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: admin-secret
+                  key: DB_NAME
+            - name: SPRING_DATASOURCE_URL
+              value: "jdbc:mariadb://$(DB_HOST):$(DB_PORT)/$(DB_NAME)"
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: admin-secret
+                  key: DB_USERNAME
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: admin-secret
+                  key: DB_PASSWORD
+            - name: SPRING_FLYWAY_USER
+              valueFrom:
+                secretKeyRef:
+                  name: admin-secret
+                  key: FLYWAY_USER
+            - name: SPRING_FLYWAY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: admin-secret
+                  key: FLYWAY_PASSWORD
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: common-secret
+                  key: VALKEY_AUTH_TOKEN
+            - name: VALKEY_SSL
+              valueFrom:
+                secretKeyRef:
+                  name: common-secret
+                  key: VALKEY_TLS
+            - name: JWT_ADMIN_PRIVATE_KEY_LOCATION
+              value: "file:/run/secrets/jwt/admin-private.pem"
+          volumeMounts:
+            - name: jwt-admin-private-key
+              mountPath: /run/secrets/jwt
+              readOnly: true
           readinessProbe:
             httpGet:
               path: /actuator/health
@@ -73,3 +126,11 @@ spec:
               memory: 256Mi
             limits:
               memory: 512Mi
+      volumes:
+        - name: jwt-admin-private-key
+          secret:
+            secretName: admin-secret
+            defaultMode: 0440
+            items:
+              - key: JWT_ADMIN_PRIVATE_KEY
+                path: admin-private.pem

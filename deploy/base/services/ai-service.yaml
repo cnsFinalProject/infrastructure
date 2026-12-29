@@ -53,6 +53,50 @@ spec:
                 name: common-secret
             - secretRef:
                 name: ai-secret
+          env:
+            - name: DB_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: ai-secret
+                  key: DB_HOST
+            - name: DB_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: ai-secret
+                  key: DB_PORT
+            - name: DB_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: ai-secret
+                  key: DB_NAME
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: ai-secret
+                  key: DB_USERNAME
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ai-secret
+                  key: DB_PASSWORD
+            - name: DB_ADM_USER
+              valueFrom:
+                secretKeyRef:
+                  name: ai-secret
+                  key: DB_ADM_USER
+            - name: DB_ADM_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ai-secret
+                  key: DB_ADM_PASSWORD
+            - name: DATABASE_URL
+              value: "postgresql+psycopg://$(DB_USERNAME):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=require"
+            - name: ADMIN_DATABASE_URL
+              value: "postgresql+psycopg://$(DB_ADM_USER):$(DB_ADM_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=require"
+            - name: CONTRACT_BASE_URL
+              value: "http://contract-service:8080"
+            - name: TRADE_BASE_URL
+              value: "http://trade-service:8080"
           readinessProbe:
             httpGet:
               path: /health
