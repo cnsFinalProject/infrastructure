@@ -16,7 +16,7 @@ images:
     newTag: a6ce88a7c3b67aff14194ab4e956a96c19cbe920
   - name: contract-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/contract-service
-    newTag: init
+    newTag: 3c75a55af06e8a052cc5d997757f308029a5f038
   - name: document-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/document-service
     newTag: init
@@ -28,7 +28,7 @@ images:
     newTag: init
   - name: admin-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/admin-service
-    newTag: init
+    newTag: eba4082ee3cda583a6ab3c400f89fbed95e5ec33
   - name: ai-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/ai-service
-    newTag: init
+    newTag: 29b61570884971d583e82d3e0e5bfc264756dde1
