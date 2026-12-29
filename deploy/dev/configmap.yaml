@@ -4,6 +4,7 @@ metadata:
   name: baroborrow-common-config
 data:
   SPRING_PROFILES_ACTIVE: "dev"
+  SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
   KAFKA_BOOTSTRAP_SERVERS: "kafka.baroborrow-dev.svc.cluster.local:9092"
   SPRING_KAFKA_BOOTSTRAP_SERVERS: "kafka.baroborrow-dev.svc.cluster.local:9092"
   TZ: "UTC"
