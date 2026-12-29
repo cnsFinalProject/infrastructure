@@ -5,4 +5,5 @@ metadata:
 data:
   SPRING_PROFILES_ACTIVE: "dev"
   KAFKA_BOOTSTRAP_SERVERS: "kafka.baroborrow-dev.svc.cluster.local:9092"
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: "kafka.baroborrow-dev.svc.cluster.local:9092"
   TZ: "UTC"
