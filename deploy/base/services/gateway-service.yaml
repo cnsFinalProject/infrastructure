@@ -33,6 +33,7 @@ spec:
       serviceAccountName: gateway-service
       securityContext:
         runAsNonRoot: true
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -66,6 +67,24 @@ spec:
               value: http://admin-service:8080
             - name: AI_URL
               value: http://ai-service:8080
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: common-secret
+                  key: VALKEY_AUTH_TOKEN
+            - name: VALKEY_SSL
+              valueFrom:
+                secretKeyRef:
+                  name: common-secret
+                  key: VALKEY_TLS
+            - name: JWT_USER_PUBLIC_KEY_LOCATION
+              value: "file:/run/secrets/jwt/user-public.pem"
+            - name: JWT_ADMIN_PUBLIC_KEY_LOCATION
+              value: "file:/run/secrets/jwt/admin-public.pem"
+          volumeMounts:
+            - name: jwt-public-keys
+              mountPath: /run/secrets/jwt
+              readOnly: true
           readinessProbe:
             httpGet:
               path: /actuator/health
@@ -86,3 +105,13 @@ spec:
               memory: 256Mi
             limits:
               memory: 512Mi
+      volumes:
+        - name: jwt-public-keys
+          secret:
+            secretName: common-secret
+            defaultMode: 0440
+            items:
+              - key: JWT_USER_PUBLIC_KEY
+                path: user-public.pem
+              - key: JWT_ADMIN_PUBLIC_KEY
+                path: admin-public.pem

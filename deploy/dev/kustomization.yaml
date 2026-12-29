@@ -10,7 +10,7 @@ patches:
 images:
   - name: gateway-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/gateway-service
-    newTag: init
+    newTag: c4834dfbb3f7a5bcb7b7da5701daaee972a50c94
   - name: user-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/user-service
     newTag: a6ce88a7c3b67aff14194ab4e956a96c19cbe920
