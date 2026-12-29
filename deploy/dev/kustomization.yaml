@@ -5,13 +5,15 @@ resources:
   - ../base
   - configmap.yaml
   - external-secrets.yaml
+patches:
+  - path: patches/boot-services.yaml
 images:
   - name: gateway-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/gateway-service
     newTag: init
   - name: user-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/user-service
-    newTag: init
+    newTag: a6ce88a7c3b67aff14194ab4e956a96c19cbe920
   - name: contract-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/contract-service
     newTag: init
@@ -20,7 +22,7 @@ images:
     newTag: init
   - name: trade-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/trade-service
-    newTag: init
+    newTag: 45a8e354d420187ff49fb340025bba16032fd17c
   - name: notification-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/notification-service
     newTag: init
