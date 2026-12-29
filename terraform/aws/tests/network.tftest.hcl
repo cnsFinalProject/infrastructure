@@ -102,7 +102,9 @@ run "dev_layout" {
       aws_iam_role.gh_mock_ssm["bank"].name == "baroborrow-dev-gh-mock-bank-ssm" &&
       aws_iam_role.pod["eso"].name == "baroborrow-dev-eso" &&
       aws_eks_pod_identity_association.eso.namespace == "external-secrets" &&
-      aws_eks_pod_identity_association.eso.service_account == "external-secrets"
+      aws_eks_pod_identity_association.eso.service_account == "external-secrets" &&
+      contains(keys(aws_s3_bucket.private), "signatures") &&
+      !contains(keys(aws_s3_bucket_versioning.private), "signatures")
     )
     error_message = "Dev v2 환경의 앱 시크릿 8개, KMS RSA 2048 키, 외부 모의 금융 EC2 2대(t3.medium), Peering 및 GitHub OIDC 서비스별 배포 Role을 확인하세요."
   }
@@ -171,6 +173,13 @@ run "document_iam_policy" {
     target = [aws_iam_role_policy.document]
   }
 
+  override_resource {
+    target = aws_s3_bucket.private["signatures"]
+    values = {
+      arn = "arn:aws:s3:::baroborrow-dev-000000000000-signatures"
+    }
+  }
+
   variables {
     environment                    = "dev"
     enable_mock_finance            = false
@@ -178,12 +187,28 @@ run "document_iam_policy" {
   }
 
   assert {
+    condition = (
+      anytrue([
+        for statement in jsondecode(aws_iam_role_policy.document.policy).Statement :
+        statement.Effect == "Allow" && statement.Resource == "${aws_s3_bucket.private["contracts"].arn}/*" &&
+        contains(statement.Action, "s3:GetObjectVersion")
+      ]) &&
+      alltrue([
+        for statement in jsondecode(aws_iam_role_policy.document.policy).Statement :
+        statement.Resource != "${aws_s3_bucket.private["contracts"].arn}/*" ||
+        (!contains(statement.Action, "s3:DeleteObject") && !contains(statement.Action, "s3:DeleteObjectVersion"))
+      ])
+    )
+    error_message = "문서 서비스에 차용증 PDF의 특정 버전을 조회할 권한이 필요하며, 차용증 버킷 삭제 권한은 어떤 정책문에서도 허용하면 안 됩니다."
+  }
+
+  assert {
     condition = anytrue([
       for statement in jsondecode(aws_iam_role_policy.document.policy).Statement :
-      statement.Effect == "Allow" && statement.Resource == "${aws_s3_bucket.private["contracts"].arn}/*" &&
-      contains(statement.Action, "s3:GetObjectVersion")
+      statement.Effect == "Allow" && statement.Resource == "${aws_s3_bucket.private["signatures"].arn}/*" &&
+      toset(statement.Action) == toset(["s3:GetObject", "s3:PutObject", "s3:DeleteObject"])
     ])
-    error_message = "문서 서비스에 차용증 PDF의 특정 버전을 조회할 권한이 필요합니다."
+    error_message = "문서 서비스에 서명 그림 버킷 읽기·쓰기·삭제 권한이 필요합니다."
   }
 }
 

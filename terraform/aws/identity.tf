@@ -130,7 +130,7 @@ resource "aws_iam_role_policy" "eso_secrets" {
   })
 }
 
-# document-service 전용: 계약 PDF S3 버킷 접근 + KMS RSA 2048 서명·검증 권한
+# document-service 전용: 계약 PDF(삭제 불가)·서명 그림(삭제 가능) S3 버킷 접근 + KMS RSA 2048 서명·검증 권한
 resource "aws_iam_role_policy" "document" {
   name = "contract-pdfs-and-kms-sign"
   role = aws_iam_role.pod["document"].id
@@ -141,6 +141,11 @@ resource "aws_iam_role_policy" "document" {
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:GetObjectVersion", "s3:PutObject"]
         Resource = "${aws_s3_bucket.private["contracts"].arn}/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+        Resource = "${aws_s3_bucket.private["signatures"].arn}/*"
       },
       {
         Effect   = "Allow"

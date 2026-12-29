@@ -16,7 +16,7 @@ output "ecr_repositories" {
 }
 
 resource "aws_s3_bucket" "private" {
-  for_each = toset(["contracts", "admin"])
+  for_each = toset(["contracts", "signatures", "admin"])
   bucket   = "${local.name}-${var.account_id}-${each.key}"
 }
 
@@ -29,8 +29,9 @@ resource "aws_s3_bucket_public_access_block" "private" {
   restrict_public_buckets = true
 }
 
+# 차용증(contracts)·관리자 웹(admin)만 버전 관리를 켜고, 삭제 대상인 서명 그림(signatures)은 버전 잔존을 막기 위해 제외한다
 resource "aws_s3_bucket_versioning" "private" {
-  for_each = aws_s3_bucket.private
+  for_each = { for key, bucket in aws_s3_bucket.private : key => bucket if key != "signatures" }
   bucket   = each.value.id
   versioning_configuration {
     status = "Enabled"

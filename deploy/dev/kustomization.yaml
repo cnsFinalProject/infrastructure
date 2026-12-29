@@ -25,7 +25,7 @@ images:
     newTag: 45a8e354d420187ff49fb340025bba16032fd17c
   - name: notification-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/notification-service
-    newTag: init
+    newTag: 9e107024fa400ec7772747f67c0afed1aa363bab
   - name: admin-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/admin-service
     newTag: eba4082ee3cda583a6ab3c400f89fbed95e5ec33
