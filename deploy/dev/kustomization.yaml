@@ -19,7 +19,7 @@ images:
     newTag: 3c75a55af06e8a052cc5d997757f308029a5f038
   - name: document-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/document-service
-    newTag: init
+    newTag: 40656e560e78cd410767b5ebf07ba4337f97c476
   - name: trade-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/trade-service
     newTag: 45a8e354d420187ff49fb340025bba16032fd17c
