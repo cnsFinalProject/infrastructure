@@ -33,6 +33,7 @@ spec:
       serviceAccountName: user-service
       securityContext:
         runAsNonRoot: true
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -131,7 +132,7 @@ spec:
         - name: jwt-private-key
           secret:
             secretName: user-secret
-            defaultMode: 0400
+            defaultMode: 0440
             items:
               - key: JWT_PRIVATE_KEY
                 path: private.pem

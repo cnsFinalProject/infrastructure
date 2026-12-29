@@ -91,16 +91,6 @@ spec:
                 secretKeyRef:
                   name: trade-secret
                   key: FLYWAY_PASSWORD
-            - name: VALKEY_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: common-secret
-                  key: VALKEY_AUTH_TOKEN
-            - name: VALKEY_SSL
-              valueFrom:
-                secretKeyRef:
-                  name: common-secret
-                  key: VALKEY_TLS
           readinessProbe:
             httpGet:
               path: /actuator/health
