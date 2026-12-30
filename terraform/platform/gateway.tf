@@ -19,6 +19,28 @@ variable "gateway" {
   }
 }
 
+variable "argocd_ingress" {
+  description = "ArgoCD UI를 기존 Gateway ALB(IngressGroup)에 HTTPS로 공유 공개할 때 입력 (선택)"
+  type = object({
+    host            = string
+    certificate_arn = string
+  })
+  default = null
+  validation {
+    condition = var.argocd_ingress == null ? true : (
+      can(regex("^[a-z0-9-]+([.][a-z0-9-]+)+$", var.argocd_ingress.host)) &&
+      can(regex("^arn:aws:acm:ap-northeast-2:${var.account_id}:certificate/[0-9a-f-]{36}$", var.argocd_ingress.certificate_arn))
+    )
+    error_message = "ArgoCD 호스트와 대상 계정의 서울 ACM 인증서 ARN을 확인하세요."
+  }
+  validation {
+    condition = var.argocd_ingress == null ? true : (
+      var.gateway != null && var.argocd_ingress.host != var.gateway.host
+    )
+    error_message = "argocd_ingress는 gateway가 설정된 상태에서만 사용할 수 있으며 gateway와 다른 호스트를 지정해야 합니다."
+  }
+}
+
 resource "aws_wafv2_web_acl" "gateway" {
   count = var.gateway == null ? 0 : 1
   name  = "${local.name}-gateway"
