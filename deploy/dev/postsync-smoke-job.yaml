@@ -1,0 +1,111 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: dev-postsync-smoke
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 180
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app: dev-postsync-smoke
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: smoke
+          image: public.ecr.aws/docker/library/python:3.12-alpine
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          env:
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          command:
+            - python3
+            - -c
+            - |
+              import json, sys, time, urllib.request, urllib.error
+
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, req, fp, code, msg, headers, newurl):
+                      return None
+
+              opener = urllib.request.build_opener(NoRedirect())
+
+              TARGETS = [
+                  ("gateway", "http://gateway-service:8080/actuator/health"),
+                  ("user", "http://gateway-service:8080/health/user"),
+                  ("trade", "http://gateway-service:8080/health/trade"),
+                  ("contract", "http://gateway-service:8080/health/contract"),
+                  ("document", "http://gateway-service:8080/health/document"),
+                  ("admin", "http://gateway-service:8080/health/admin"),
+                  ("notification", "http://gateway-service:8080/health/notification"),
+                  ("ai", "http://ai-service:8080/health"),
+              ]
+
+              deadline = time.monotonic() + 120
+              pending = dict(TARGETS)
+
+              while pending:
+                  remaining = deadline - time.monotonic()
+                  if remaining <= 0:
+                      break
+                  for name, url in list(pending.items()):
+                      remaining = deadline - time.monotonic()
+                      if remaining <= 0:
+                          break
+                      try:
+                          with opener.open(url, timeout=min(5.0, remaining)) as resp:
+                              raw = resp.read()
+                              if time.monotonic() >= deadline:
+                                  break
+                              if resp.status != 200:
+                                  print(f"[WAIT] {name}: HTTP {resp.status}")
+                                  continue
+                              body = json.loads(raw.decode("utf-8"))
+                              st = body.get("status") if isinstance(body, dict) else None
+                              if st == "UP":
+                                  print(f"[OK] {name}: HTTP 200 (status=UP)")
+                                  del pending[name]
+                              else:
+                                  print(f"[WAIT] {name}: status={st}")
+                      except urllib.error.HTTPError as exc:
+                          print(f"[WAIT] {name}: HTTPError {exc.code}")
+                      except json.JSONDecodeError:
+                          print(f"[WAIT] {name}: InvalidJSON")
+                      except Exception as exc:
+                          print(f"[WAIT] {name}: {type(exc).__name__}")
+                  if pending:
+                      remaining = deadline - time.monotonic()
+                      if remaining <= 0:
+                          break
+                      time.sleep(min(3.0, remaining))
+
+              if pending:
+                  print(f"[FAIL] 120초 내 헬스체크 미통과 서비스: {', '.join(pending.keys())}", file=sys.stderr)
+                  sys.exit(1)
+
+              print("[PASS] BaroBorrow Dev 8/8 전 서비스 PostSync 헬스 스모크 통과")
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi

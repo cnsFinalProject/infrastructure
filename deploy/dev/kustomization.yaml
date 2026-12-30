@@ -5,8 +5,25 @@ resources:
   - ../base
   - configmap.yaml
   - external-secrets.yaml
+  - postsync-smoke-job.yaml
 patches:
   - path: patches/boot-services.yaml
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: add
+        path: /spec/progressDeadlineSeconds
+        value: 300
+      - op: add
+        path: /spec/revisionHistoryLimit
+        value: 5
+      - op: add
+        path: /spec/strategy
+        value:
+          type: RollingUpdate
+          rollingUpdate:
+            maxUnavailable: 0
+            maxSurge: 1
 images:
   - name: gateway-service
     newName: 957143340841.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/gateway-service
