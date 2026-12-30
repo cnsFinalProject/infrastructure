@@ -1,0 +1,328 @@
+name: Mock Finance EC2 SSM CD
+
+on:
+  workflow_call:
+    inputs:
+      service-name:
+        description: "모의 금융 서비스 이름 (open-banking-service 또는 bank-service)"
+        required: true
+        type: string
+      environment:
+        description: "배포 환경 (현재 dev 전용)"
+        required: false
+        default: dev
+        type: string
+      aws-account-id:
+        description: "배포 대상 AWS 계정 ID 12자리 (조직 vars.AWS_ACCOUNT_ID 전달 권장)"
+        required: true
+        type: string
+      instance-id:
+        description: "배포 대상 모의 금융 EC2 인스턴스 ID (예: i-0139cd8df96c25807)"
+        required: true
+        type: string
+      image-uri:
+        description: "배포할 ECR 이미지 URI (<account>.dkr.ecr.ap-northeast-2.amazonaws.com/baroborrow-dev/<service>:<sha>)"
+        required: true
+        type: string
+      image-digest:
+        description: "배포할 ECR 이미지 불변 다이제스트 (sha256:...)"
+        required: true
+        type: string
+    outputs:
+      command-id:
+        description: "실행된 AWS SSM Command ID"
+        value: ${{ jobs.deploy.outputs.command-id }}
+      deployed-image:
+        description: "EC2에 배포 성공한 불변 이미지 참조 (<repo>@<digest>)"
+        value: ${{ jobs.deploy.outputs.deployed-image }}
+
+jobs:
+  deploy:
+    name: Deploy EC2 via SSM (${{ inputs.service-name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      contents: read
+    concurrency:
+      group: mock-ssm-cd-${{ inputs.environment }}-${{ inputs.service-name }}
+      cancel-in-progress: false
+    outputs:
+      command-id: ${{ steps.ssm.outputs.command-id }}
+      deployed-image: ${{ steps.ssm.outputs.deployed-image }}
+    steps:
+      - name: 입력값 · 호출 저장소 · 브랜치 · 이미지 참조 엄격 검증
+        id: validate
+        env:
+          SERVICE_NAME: ${{ inputs.service-name }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          AWS_ACCOUNT_ID: ${{ inputs.aws-account-id }}
+          INSTANCE_ID: ${{ inputs.instance-id }}
+          IMAGE_URI: ${{ inputs.image-uri }}
+          IMAGE_DIGEST: ${{ inputs.image-digest }}
+          CALLER_REPO: ${{ github.repository }}
+          CALLER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$SERVICE_NAME" in
+            open-banking-service)
+              role_key="openbanking"
+              compose_services="openbanking"
+              health_ports="8080"
+              ;;
+            bank-service)
+              role_key="bank"
+              compose_services="bank-a bank-b"
+              health_ports="8091 8092"
+              ;;
+            *)
+              echo "::error::허용되지 않은 service-name입니다: $SERVICE_NAME"
+              exit 1
+              ;;
+          esac
+
+          case "$ENVIRONMENT" in
+            dev) expected_branch="develop" ;;
+            *)
+              echo "::error::현재 reusable-mock-ssm-cd.yml은 dev 배포 전용입니다. (입력값: $ENVIRONMENT)"
+              exit 1
+              ;;
+          esac
+
+          if [[ "$CALLER_REPO" != "cnsFinalProject/${SERVICE_NAME}" ]]; then
+            echo "::error::호출 저장소($CALLER_REPO)가 service-name(cnsFinalProject/${SERVICE_NAME})과 일치하지 않습니다."
+            exit 1
+          fi
+          if [[ "$CALLER_REF" != "refs/heads/${expected_branch}" ]]; then
+            echo "::error::${ENVIRONMENT} 배포는 refs/heads/${expected_branch} 브랜치에서만 실행할 수 있습니다. (현재: $CALLER_REF)"
+            exit 1
+          fi
+          if ! [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::aws-account-id는 12자리 숫자여야 합니다."
+            exit 1
+          fi
+          if ! [[ "$INSTANCE_ID" =~ ^i-([0-9a-f]{8}|[0-9a-f]{17})$ ]]; then
+            echo "::error::instance-id 형식이 올바르지 않습니다: $INSTANCE_ID"
+            exit 1
+          fi
+          if ! [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::image-digest 형식이 올바르지 않습니다: $IMAGE_DIGEST"
+            exit 1
+          fi
+
+          ecr_registry="${AWS_ACCOUNT_ID}.dkr.ecr.ap-northeast-2.amazonaws.com"
+          expected_repo="${ecr_registry}/baroborrow-${ENVIRONMENT}/${SERVICE_NAME}"
+          if ! [[ "$IMAGE_URI" =~ ^"${expected_repo}":[0-9a-f]{40}$ ]]; then
+            echo "::error::image-uri가 허용된 ECR 리포지토리 및 40자리 커밋 SHA 태그 형식과 일치하지 않습니다: $IMAGE_URI"
+            exit 1
+          fi
+
+          image_ref="${expected_repo}@${IMAGE_DIGEST}"
+          echo "role-arn=arn:aws:iam::${AWS_ACCOUNT_ID}:role/baroborrow-${ENVIRONMENT}-gh-mock-${role_key}-ssm" >> "$GITHUB_OUTPUT"
+          echo "ecr-registry=${ecr_registry}" >> "$GITHUB_OUTPUT"
+          echo "image-ref=${image_ref}" >> "$GITHUB_OUTPUT"
+          echo "compose-services=${compose_services}" >> "$GITHUB_OUTPUT"
+          echo "health-ports=${health_ports}" >> "$GITHUB_OUTPUT"
+
+      - name: AWS OIDC 자격 증명 발급
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-2
+          role-to-assume: ${{ steps.validate.outputs.role-arn }}
+          role-session-name: gh-mock-ssm-${{ inputs.service-name }}-${{ github.run_id }}
+
+      - name: SSM SendCommand 원격 배포 및 헬스체크·롤백
+        id: ssm
+        env:
+          INSTANCE_ID: ${{ inputs.instance-id }}
+          ECR_REGISTRY: ${{ steps.validate.outputs.ecr-registry }}
+          IMAGE_REF: ${{ steps.validate.outputs.image-ref }}
+          COMPOSE_SERVICES: ${{ steps.validate.outputs.compose-services }}
+          HEALTH_PORTS: ${{ steps.validate.outputs.health-ports }}
+          SERVICE_NAME: ${{ inputs.service-name }}
+        run: |
+          set -euo pipefail
+
+          # 원격 EC2에서 실행할 배포 스크립트를 JSON 안전 직렬화해 SSM으로 전달한다.
+          # SSM 에이전트 기본 셸(sh) 대신 bash를 명시하고, flock으로 중복 실행을 차단한다.
+          remote_script=$(cat <<EOF
+          #!/bin/bash
+          set -euo pipefail
+
+          exec 9>/var/lock/baroborrow-deploy.lock
+          if ! flock -n 9; then
+            echo "ERROR: 다른 배포 작업이 이미 실행 중입니다." >&2
+            exit 1
+          fi
+
+          cd /opt/baroborrow
+          if [[ ! -f compose.yaml || ! -f .env ]]; then
+            echo "ERROR: /opt/baroborrow/compose.yaml 또는 .env 파일이 없습니다." >&2
+            exit 1
+          fi
+
+          ECR_REGISTRY='${ECR_REGISTRY}'
+          NEW_IMAGE='${IMAGE_REF}'
+          COMPOSE_SERVICES='${COMPOSE_SERVICES}'
+          HEALTH_PORTS='${HEALTH_PORTS}'
+
+          PREV_IMAGE="\$(awk -F= '/^APP_IMAGE=/{sub(/^APP_IMAGE=/,""); val=\$0} END{print val}' .env)"
+          if [[ -n "\$PREV_IMAGE" ]]; then
+            expected_repo="\${NEW_IMAGE%@*}"
+            if ! [[ "\$PREV_IMAGE" =~ ^"\${expected_repo}"@sha256:[0-9a-f]{64}\$ ]]; then
+              echo "ERROR: 기존 .env의 APP_IMAGE 형식이 허용된 불변 다이제스트 형식과 다릅니다." >&2
+              exit 1
+            fi
+          fi
+          tmp_env=""
+          cleanup() {
+            if [[ -n "\${tmp_env:-}" && -f "\${tmp_env}" ]]; then
+              rm -f -- "\${tmp_env}"
+            fi
+          }
+          trap cleanup EXIT
+
+          update_env_image() {
+            local target_img="\$1"
+            tmp_env="\$(mktemp /opt/baroborrow/.env.tmp.XXXXXX)"
+            chmod 600 "\$tmp_env"
+            awk '!/^APP_IMAGE=/' .env > "\$tmp_env"
+            printf 'APP_IMAGE=%s\n' "\$target_img" >> "\$tmp_env"
+            mv -- "\$tmp_env" .env
+            tmp_env=""
+          }
+
+          wait_healthy() {
+            # 모든 대상 포트를 단일 공통 deadline(90초) 안에서 병렬 기준으로 검증한다.
+            local deadline=\$((SECONDS + 90))
+            local port
+            while (( SECONDS < deadline )); do
+              local all_up=1
+              for port in \$HEALTH_PORTS; do
+                if ! curl -fsS --max-time 3 "http://127.0.0.1:\${port}/actuator/health" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("status")=="UP" else 1)' 2>/dev/null; then
+                  all_up=0
+                  break
+                fi
+              done
+              if [[ "\$all_up" -eq 1 ]]; then
+                return 0
+              fi
+              sleep 3
+            done
+            echo "ERROR: 90초 내 모든 포트(\${HEALTH_PORTS}) /actuator/health 최상위 status=UP 응답 실패" >&2
+            return 1
+          }
+
+          echo "[1/4] ECR 로그인 및 불변 이미지 Pull (최대 120초): \${NEW_IMAGE}"
+          aws ecr get-login-password --region ap-northeast-2 | docker login --username AWS --password-stdin "\$ECR_REGISTRY"
+          timeout 120 docker pull "\$NEW_IMAGE"
+
+          echo "[2/4] .env APP_IMAGE 갱신 및 대상 컨테이너 재기동 (최대 60초): \${COMPOSE_SERVICES}"
+          update_env_image "\$NEW_IMAGE"
+
+          # mariadb는 건드리지 않고 앱 서비스만 재생성하며, 기동·헬스체크 실패 시 동일 롤백 경로로 복구한다.
+          if timeout 60 docker compose -f compose.yaml up -d --no-deps --force-recreate \$COMPOSE_SERVICES && wait_healthy; then
+            echo "[3/4] 헬스체크 통과: \${HEALTH_PORTS}"
+            echo "[4/4] 배포 성공: \${NEW_IMAGE}"
+            timeout 10 docker compose -f compose.yaml ps || true
+            exit 0
+          fi
+
+          # 민감정보 유출 방지를 위해 애플리케이션 원문 로그는 출력하지 않고 컨테이너 상태만 기록한다.
+          echo "ERROR: 신규 이미지 기동 또는 헬스체크 실패. 상세 로그는 EC2 SSM Session Manager에서 확인하세요." >&2
+          timeout 10 docker compose -f compose.yaml ps || true
+
+          if [[ -n "\$PREV_IMAGE" ]]; then
+            echo "이전 이미지로 롤백을 시도합니다: \${PREV_IMAGE}" >&2
+            update_env_image "\$PREV_IMAGE"
+            if timeout 60 docker compose -f compose.yaml up -d --no-deps --force-recreate \$COMPOSE_SERVICES && wait_healthy; then
+              echo "롤백 완료 및 기존 서비스 정상 복구: \${PREV_IMAGE}" >&2
+            else
+              echo "CRITICAL: 롤백 후에도 헬스체크가 실패했습니다. 수동 점검이 필요합니다." >&2
+            fi
+          else
+            echo "이전 APP_IMAGE가 없어(초기 배포) 롤백을 생략합니다." >&2
+          fi
+          exit 1
+          EOF
+          )
+
+          # 시간 예산: 전달 대기(60초) + 원격 실행(480초; pull 120 + up 60 + health 90 + rollback up 60 + health 90 = 420s 여유) = 540초 < 폴링(560초) < Job(900초)
+          params_json="$(jq -n --arg cmd "$remote_script" --arg timeout "480" '{commands: [$cmd], executionTimeout: [$timeout]}')"
+          command_id="$(aws ssm send-command \
+            --region ap-northeast-2 \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --timeout-seconds 60 \
+            --comment "BaroBorrow Dev CD: ${SERVICE_NAME} (${GITHUB_SHA:0:8})" \
+            --parameters "$params_json" \
+            --query "Command.CommandId" \
+            --output text)"
+
+          echo "command-id=${command_id}" >> "$GITHUB_OUTPUT"
+          echo "SSM Command 전송 완료: ${command_id} (instance=${INSTANCE_ID})"
+
+          status="PollTimeout"
+          inv_json=""
+          poll_deadline=$((SECONDS + 560))
+          while (( SECONDS < poll_deadline )); do
+            sleep 5
+            if ! inv_out="$(aws ssm get-command-invocation \
+              --region ap-northeast-2 \
+              --command-id "$command_id" \
+              --instance-id "$INSTANCE_ID" \
+              --output json 2>&1)"; then
+              if printf '%s' "$inv_out" | grep -q 'InvocationDoesNotExist'; then
+                echo "SSM 실행 등록 대기 중..."
+                continue
+              fi
+              if printf '%s' "$inv_out" | grep -Eq 'AccessDeniedException|InvalidInstanceId|InvalidCommandId|UnrecognizedClientException'; then
+                echo "::error::SSM 상태 조회 영구 오류로 중단합니다."
+                exit 1
+              fi
+              echo "::warning::SSM 상태 조회 일시 오류(재시도): ${inv_out}"
+              continue
+            fi
+            inv_json="$inv_out"
+            cur_status="$(jq -r '.Status // "Pending"' <<< "$inv_json")"
+            case "$cur_status" in
+              Pending|InProgress|Delayed|Cancelling)
+                echo "SSM 상태 대기 중: ${cur_status}"
+                ;;
+              Success|Failed|Cancelled|TimedOut)
+                status="$cur_status"
+                break
+                ;;
+            esac
+          done
+
+          inv_json="${inv_json:-null}"
+          stdout="$(jq -r 'if type == "object" then (.StandardOutputContent // "") else "" end' <<< "$inv_json")"
+          stderr="$(jq -r 'if type == "object" then (.StandardErrorContent // "") else "" end' <<< "$inv_json")"
+
+          # 원격 출력 문자열이 GitHub Actions 워크플로 명령으로 해석되지 않도록 차단한다.
+          stop_token="stop-$(date +%s)-${RANDOM}-${GITHUB_RUN_ID}"
+          echo "::stop-commands::${stop_token}"
+          echo "=== SSM STDOUT ==="
+          printf '%s\n' "$stdout"
+          if [[ -n "$stderr" ]]; then
+            echo "=== SSM STDERR ==="
+            printf '%s\n' "$stderr"
+          fi
+          echo "::${stop_token}::"
+
+          {
+            echo "### Mock Finance EC2 SSM 배포 결과"
+            echo "- **Service**: \`${SERVICE_NAME}\`"
+            echo "- **Instance**: \`${INSTANCE_ID}\`"
+            echo "- **Image**: \`${IMAGE_REF}\`"
+            echo "- **SSM Command ID**: \`${command_id}\`"
+            echo "- **Status**: \`${status}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$status" != "Success" ]]; then
+            echo "::error::SSM 배포가 실패했습니다 (status=${status}, command_id=${command_id})."
+            exit 1
+          fi
+
+          echo "deployed-image=${IMAGE_REF}" >> "$GITHUB_OUTPUT"
