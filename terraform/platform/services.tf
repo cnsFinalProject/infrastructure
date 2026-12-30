@@ -20,6 +20,9 @@ resource "helm_release" "platform" {
     argocd_ingress = (var.gateway == null || var.argocd_ingress == null) ? null : merge(var.argocd_ingress, {
       waf_arn = aws_wafv2_web_acl.gateway[0].arn
     })
+    grafana_ingress = (var.gateway == null || var.grafana_ingress == null) ? null : merge(var.grafana_ingress, {
+      waf_arn = aws_wafv2_web_acl.gateway[0].arn
+    })
     chartRevision = sha256(join("", [
       for filename in sort(tolist(fileset("${path.module}/chart", "**"))) :
       filesha256("${path.module}/chart/${filename}")
