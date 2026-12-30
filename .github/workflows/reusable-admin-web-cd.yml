@@ -1,0 +1,254 @@
+name: Admin Web S3 + CloudFront CD
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "배포 환경 (현재 dev 전용)"
+        required: false
+        default: dev
+        type: string
+      aws-account-id:
+        description: "배포 대상 AWS 계정 ID 12자리 (조직 vars.AWS_ACCOUNT_ID 전달 권장)"
+        required: true
+        type: string
+      cloudfront-distribution-id:
+        description: "캐시 무효화할 CloudFront Distribution ID (예: E29DO300JEZGQ7)"
+        required: true
+        type: string
+      vite-use-mock:
+        description: "빌드 시 VITE_USE_MOCK 값 (1: 목업, 0: 실제 Gateway API)"
+        required: false
+        default: "1"
+        type: string
+      vite-api-base-url:
+        description: "빌드 시 VITE_API_BASE_URL 값 (실제 API 연동 시 Gateway HTTPS 주소 전달 권장)"
+        required: false
+        default: ""
+        type: string
+      run-checks:
+        description: "빌드 전 typecheck·lint·test 실행 여부 (기본 true)"
+        required: false
+        default: true
+        type: boolean
+    outputs:
+      s3-bucket:
+        description: "배포된 S3 버킷 이름"
+        value: ${{ jobs.build.outputs.s3-bucket }}
+      invalidation-id:
+        description: "생성된 CloudFront 캐시 무효화 ID"
+        value: ${{ jobs.deploy.outputs.invalidation-id }}
+
+jobs:
+  # 1단계: AWS 권한(id-token) 없이 검증·정적 빌드·아티팩트 패키징만 수행
+  build:
+    name: Build & Package (FrontEnd-Admin)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      role-arn: ${{ steps.validate.outputs.role-arn }}
+      s3-bucket: ${{ steps.validate.outputs.s3-bucket }}
+    steps:
+      - name: 입력값 · 호출 저장소 · 브랜치 검증
+        id: validate
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          AWS_ACCOUNT_ID: ${{ inputs.aws-account-id }}
+          CLOUDFRONT_DISTRIBUTION_ID: ${{ inputs.cloudfront-distribution-id }}
+          VITE_USE_MOCK: ${{ inputs.vite-use-mock }}
+          VITE_API_BASE_URL: ${{ inputs.vite-api-base-url }}
+          CALLER_REPO: ${{ github.repository }}
+          CALLER_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$ENVIRONMENT" in
+            dev) expected_branch="develop" ;;
+            *)
+              echo "::error::현재 reusable-admin-web-cd.yml은 dev 배포 전용입니다. (입력값: $ENVIRONMENT)"
+              exit 1
+              ;;
+          esac
+          if [[ "$CALLER_REPO" != "cnsFinalProject/FrontEnd-Admin" ]]; then
+            echo "::error::허용되지 않은 호출 저장소입니다: $CALLER_REPO"
+            exit 1
+          fi
+          if [[ "$CALLER_REF" != "refs/heads/${expected_branch}" ]]; then
+            echo "::error::${ENVIRONMENT} 배포는 refs/heads/${expected_branch} 브랜치에서만 실행할 수 있습니다. (현재: $CALLER_REF)"
+            exit 1
+          fi
+          if ! [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]]; then
+            echo "::error::aws-account-id는 12자리 숫자여야 합니다."
+            exit 1
+          fi
+          if ! [[ "$CLOUDFRONT_DISTRIBUTION_ID" =~ ^[A-Z0-9]{10,20}$ ]]; then
+            echo "::error::cloudfront-distribution-id 형식이 올바르지 않습니다: $CLOUDFRONT_DISTRIBUTION_ID"
+            exit 1
+          fi
+          case "$VITE_USE_MOCK" in
+            0|1) ;;
+            *)
+              echo "::error::vite-use-mock은 0 또는 1만 허용됩니다: $VITE_USE_MOCK"
+              exit 1
+              ;;
+          esac
+          if [[ "$VITE_USE_MOCK" == "0" && -z "$VITE_API_BASE_URL" ]]; then
+            echo "::warning::VITE_USE_MOCK=0이지만 VITE_API_BASE_URL이 비어 있습니다. CloudFront에 /api 오리진이 없으면 API 호출이 실패할 수 있습니다."
+          fi
+          echo "role-arn=arn:aws:iam::${AWS_ACCOUNT_ID}:role/baroborrow-${ENVIRONMENT}-gh-admin-web" >> "$GITHUB_OUTPUT"
+          echo "s3-bucket=baroborrow-${ENVIRONMENT}-${AWS_ACCOUNT_ID}-admin" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Node 24 설정
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: 의존성 설치 · 검증 · 프로덕션 빌드
+        env:
+          RUN_CHECKS: ${{ inputs.run-checks }}
+          VITE_USE_MOCK: ${{ inputs.vite-use-mock }}
+          VITE_API_BASE_URL: ${{ inputs.vite-api-base-url }}
+        run: |
+          set -euo pipefail
+          npm ci
+          if [[ "$RUN_CHECKS" == "true" ]]; then
+            npm run typecheck --if-present
+            npm run lint --if-present
+            npm test --if-present
+          fi
+          npm run build
+          if [[ ! -f dist/index.html || -L dist/index.html || ! -s dist/index.html ]]; then
+            echo "::error::빌드 산출물 dist/index.html이 없거나 일반 파일이 아닙니다."
+            exit 1
+          fi
+          tar -czf "${RUNNER_TEMP}/dist.tar.gz" -C dist .
+
+      - name: 정적 빌드 아티팩트 업로드
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: admin-web-dist-${{ github.sha }}
+          path: ${{ runner.temp }}/dist.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  # 2단계: 격리된 러너에서 아티팩트 안전성 검증 후 AWS OIDC 인증 · S3 동기화 · CloudFront 무효화 수행
+  deploy:
+    name: Deploy S3 & CloudFront (${{ inputs.environment }})
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      id-token: write
+      contents: read
+    concurrency:
+      group: admin-web-cd-${{ inputs.environment }}
+      cancel-in-progress: false
+    outputs:
+      invalidation-id: ${{ steps.invalidate.outputs.invalidation-id }}
+    steps:
+      - name: 정적 빌드 아티팩트 다운로드
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: admin-web-dist-${{ github.sha }}
+          path: ${{ runner.temp }}
+
+      - name: 아티팩트 안전성 검증 및 격리 압축 해제 (AWS 인증 전)
+        run: |
+          set -euo pipefail
+          extract_dir="${RUNNER_TEMP}/dist-extracted"
+          rm -rf -- "$extract_dir"
+          mkdir -p "$extract_dir"
+
+          python3 - "${RUNNER_TEMP}/dist.tar.gz" "$extract_dir" <<'PY'
+          import os
+          import posixpath
+          import sys
+          import tarfile
+
+          archive_path, dest_dir = sys.argv[1], os.path.realpath(sys.argv[2])
+
+          with tarfile.open(archive_path, "r:gz") as tf:
+              members = tf.getmembers()
+              for m in members:
+                  if m.issym() or m.islnk() or not (m.isfile() or m.isdir()):
+                      raise SystemExit(f"::error::허용되지 않은 아티팩트 항목 형식입니다: {m.name}")
+                  if os.path.isabs(m.name):
+                      raise SystemExit(f"::error::절대 경로 아티팩트 항목은 허용되지 않습니다: {m.name}")
+                  norm = posixpath.normpath(m.name)
+                  if norm == ".." or norm.startswith("../"):
+                      raise SystemExit(f"::error::경로 탈출 아티팩트 항목은 허용되지 않습니다: {m.name}")
+                  target = os.path.realpath(os.path.join(dest_dir, norm))
+                  if target != dest_dir and not target.startswith(dest_dir + os.sep):
+                      raise SystemExit(f"::error::추출 경로 검증 실패: {m.name}")
+              tf.extractall(path=dest_dir, filter="data")
+
+          index_path = os.path.join(dest_dir, "index.html")
+          if not os.path.isfile(index_path) or os.path.islink(index_path) or os.path.getsize(index_path) == 0:
+              raise SystemExit("::error::추출된 아티팩트에 유효한 일반 파일 index.html이 없습니다.")
+          PY
+
+      - name: AWS OIDC 자격 증명 발급
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-2
+          role-to-assume: ${{ needs.build.outputs.role-arn }}
+          role-session-name: gh-admin-web-${{ github.run_id }}
+
+      - name: S3 정적 파일 무중단 동기화
+        env:
+          S3_BUCKET: ${{ needs.build.outputs.s3-bucket }}
+        run: |
+          set -euo pipefail
+          extract_dir="${RUNNER_TEMP}/dist-extracted"
+
+          # 1) Vite 해시 에셋(assets/*)은 장기 불변 캐시로 업로드하고,
+          #    기존 접속자의 청크 로드 실패를 막기 위해 즉시 삭제(--delete)하지 않는다.
+          if [[ -d "${extract_dir}/assets" ]]; then
+            aws s3 sync "${extract_dir}/assets" "s3://${S3_BUCKET}/assets" \
+              --region ap-northeast-2 \
+              --no-follow-symlinks \
+              --cache-control "public, max-age=31536000, immutable"
+          fi
+
+          # 2) 해시가 없는 정적 파일(favicon 등, assets/* 및 index.html 제외)은 짧은 캐시로 동기화한다.
+          aws s3 sync "$extract_dir" "s3://${S3_BUCKET}" \
+            --region ap-northeast-2 \
+            --no-follow-symlinks \
+            --exclude "index.html" \
+            --exclude "assets/*" \
+            --cache-control "public, max-age=300"
+
+          # 3) 진입점 index.html을 캐시 비활성 헤더로 교체한다.
+          aws s3 cp "${extract_dir}/index.html" "s3://${S3_BUCKET}/index.html" \
+            --region ap-northeast-2 \
+            --no-follow-symlinks \
+            --cache-control "no-cache, no-store, must-revalidate" \
+            --content-type "text/html; charset=utf-8"
+
+      - name: CloudFront 캐시 무효화
+        id: invalidate
+        env:
+          CLOUDFRONT_DISTRIBUTION_ID: ${{ inputs.cloudfront-distribution-id }}
+          S3_BUCKET: ${{ needs.build.outputs.s3-bucket }}
+        run: |
+          set -euo pipefail
+          invalidation_id="$(aws cloudfront create-invalidation \
+            --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
+            --paths "/*" \
+            --query 'Invalidation.Id' \
+            --output text)"
+          echo "invalidation-id=${invalidation_id}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Admin Web S3 + CloudFront 배포 완료"
+            echo "- **S3 Bucket**: \`s3://${S3_BUCKET}\`"
+            echo "- **CloudFront Distribution**: \`${CLOUDFRONT_DISTRIBUTION_ID}\`"
+            echo "- **Invalidation ID**: \`${invalidation_id}\`"
+            echo "- **Commit SHA**: \`${GITHUB_SHA}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

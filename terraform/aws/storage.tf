@@ -86,6 +86,19 @@ resource "aws_cloudfront_distribution" "admin" {
   viewer_certificate {
     cloudfront_default_certificate = true
   }
+  # React Router SPA 하위 경로 새로고침 시 S3 OAC 403/404를 index.html(200)로 폴백한다
+  custom_error_response {
+    error_code            = 403
+    response_code         = 200
+    response_page_path    = "/index.html"
+    error_caching_min_ttl = 0
+  }
+  custom_error_response {
+    error_code            = 404
+    response_code         = 200
+    response_page_path    = "/index.html"
+    error_caching_min_ttl = 0
+  }
 }
 
 resource "aws_s3_bucket_policy" "admin" {
@@ -105,6 +118,10 @@ resource "aws_s3_bucket_policy" "admin" {
 
 output "admin_domain" {
   value = aws_cloudfront_distribution.admin.domain_name
+}
+
+output "admin_cloudfront_distribution_id" {
+  value = aws_cloudfront_distribution.admin.id
 }
 
 output "buckets" {
