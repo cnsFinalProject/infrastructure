@@ -74,22 +74,46 @@ jobs:
           persist-credentials: false
 
       - name: 서비스 API 스모크 시나리오 실행
+        id: smoke
         env:
           TARGET_BASE_URL: ${{ vars.DEV_API_BASE_URL }}
           CI_TEST_LOGIN_ID: ${{ secrets.CI_TEST_LOGIN_ID }}
           CI_TEST_LOGIN_PASSWORD: ${{ secrets.CI_TEST_LOGIN_PASSWORD }}
         run: bash ./tests/integration/run-api-smoke.sh
 
-      - name: 실패 시 Discord Webhook 알림 (INTEGRATION_WEBHOOK_URL 설정 시)
+      - name: 실패 시 Discord 긴급 장애 경보 전송 (INTEGRATION_WEBHOOK_URL 설정 시)
         if: failure() && env.WEBHOOK_URL != ''
         env:
           WEBHOOK_URL: ${{ secrets.INTEGRATION_WEBHOOK_URL }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TARGET_BASE_URL: ${{ vars.DEV_API_BASE_URL }}
         run: |
           set -euo pipefail
+          short_sha="${GITHUB_SHA:0:7}"
           payload="$(jq -n \
-            --arg content "[BaroBorrow Dev API 스모크 실패] 브랜치: ${GITHUB_REF_NAME} | 대상: ${TARGET_BASE_URL:-미설정} | 실행 로그: ${RUN_URL}" \
-            '{content: $content, allowed_mentions: {parse: []}}')"
+            --arg branch "${GITHUB_REF_NAME}" \
+            --arg target "${TARGET_BASE_URL:-미설정}" \
+            --arg sha "${short_sha}" \
+            --arg actor "${GITHUB_ACTOR}" \
+            --arg run_url "${RUN_URL}" \
+            --arg outcome "${SMOKE_OUTCOME}" \
+            '{
+              content: "🚨 **[긴급 장애 경보] BaroBorrow Dev API 통합 스모크 실패!** 즉시 확인 및 롤백 여부를 점검하세요.",
+              allowed_mentions: {parse: []},
+              embeds: [{
+                title: "🔥 [CRITICAL] Dev API 통합 스모크 실패",
+                description: "배포 환경 API 검증에 실패했습니다. 서비스 장애 또는 배포 회귀 가능성이 있으니 즉시 로그와 ArgoCD 상태를 확인해 주세요.",
+                color: 15158332,
+                fields: [
+                  {name: "상태", value: ("`" + $outcome + "`"), inline: true},
+                  {name: "브랜치 / 커밋", value: ($branch + " (`" + $sha + "`)"), inline: true},
+                  {name: "실행자", value: $actor, inline: true},
+                  {name: "대상 URL", value: $target, inline: false},
+                  {name: "권장 조치", value: "1) 실행 로그 확인 → 2) ArgoCD/Pod 상태 점검 → 3) 필요 시 `git revert` 롤백", inline: false},
+                  {name: "실행 로그", value: ("[🚨 실패 로그 즉시 확인](" + $run_url + ")"), inline: false}
+                ]
+              }]
+            }')"
           curl -fsS --max-time 10 -X POST -H "Content-Type: application/json" \
             -d "$payload" "${WEBHOOK_URL}" || true
