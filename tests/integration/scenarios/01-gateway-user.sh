@@ -65,6 +65,10 @@ if [[ -n "${CI_TEST_LOGIN_ID:-}" || -n "${CI_TEST_LOGIN_PASSWORD:-}" ]]; then
   rm -f -- "$login_file"
   login_file=""
   [[ -n "$token" ]] || { echo "FAIL: 로그인 응답에서 유효한 문자열 accessToken을 추출하지 못했습니다." >&2; exit 1; }
+  if [[ ! "$token" =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]; then
+    echo "FAIL: 로그인 응답의 accessToken이 유효한 JWT 형식이 아닙니다." >&2
+    exit 1
+  fi
   echo "::add-mask::${token}"
 
   auth_cfg="$(mktemp)"
