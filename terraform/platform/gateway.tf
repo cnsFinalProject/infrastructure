@@ -33,6 +33,12 @@ variable "argocd_ingress" {
     )
     error_message = "ArgoCD 호스트와 대상 계정의 서울 ACM 인증서 ARN을 확인하세요."
   }
+  validation {
+    condition = var.argocd_ingress == null ? true : (
+      var.gateway != null && var.argocd_ingress.host != var.gateway.host
+    )
+    error_message = "argocd_ingress는 gateway가 설정된 상태에서만 사용할 수 있으며 gateway와 다른 호스트를 지정해야 합니다."
+  }
 }
 
 resource "aws_wafv2_web_acl" "gateway" {
