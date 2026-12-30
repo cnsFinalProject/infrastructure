@@ -98,8 +98,9 @@ resource "aws_iam_role" "gh_admin_web" {
       Action    = "sts:AssumeRoleWithWebIdentity"
       Condition = {
         StringEquals = {
-          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:${local.github_org_sub}/FrontEnd-Admin@${local.github_repo_ids["FrontEnd-Admin"]}:ref:refs/heads/${local.github_branch}"
+          "token.actions.githubusercontent.com:aud"              = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub"              = "repo:${local.github_org_sub}/FrontEnd-Admin@${local.github_repo_ids["FrontEnd-Admin"]}:ref:refs/heads/${local.github_branch}"
+          "token.actions.githubusercontent.com:job_workflow_ref" = "cnsFinalProject/infrastructure/.github/workflows/reusable-admin-web-cd.yml@refs/heads/${local.github_branch}"
         }
       }
     }]
