@@ -25,3 +25,41 @@ jobs:
       - name: Compose 설정과 dev·prod Kustomize 렌더링 검증
         shell: pwsh
         run: ./tests/validate.ps1
+
+  terraform-helm:
+    name: Terraform 정적 검증 및 Helm lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Terraform 1.14.6 설치 (공식 SHA256 검증)
+        run: |
+          set -euo pipefail
+          tf_ver="1.14.6"
+          tf_sha256="364c6ee08b0cb8fcbb28a115aacb2aa48e88abc56c149170bd65c2f75d98ea8d"
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp_dir"' EXIT
+          curl -fsSL "https://releases.hashicorp.com/terraform/${tf_ver}/terraform_${tf_ver}_linux_amd64.zip" \
+            -o "${tmp_dir}/terraform.zip"
+          printf '%s  %s\n' "$tf_sha256" "${tmp_dir}/terraform.zip" | sha256sum -c -
+          unzip -q "${tmp_dir}/terraform.zip" -d "${tmp_dir}"
+          sudo install -m 0755 "${tmp_dir}/terraform" /usr/local/bin/terraform
+          terraform -version
+
+      - name: Terraform fmt · validate 및 Helm lint 실행
+        run: |
+          set -euo pipefail
+          helm version
+
+          for dir in terraform/bootstrap terraform/aws terraform/platform; do
+            echo "==> Terraform 검증: ${dir}"
+            terraform -chdir="${dir}" fmt -check -recursive
+            terraform -chdir="${dir}" init -backend=false -input=false -no-color
+            terraform -chdir="${dir}" validate -no-color
+          done
+
+          echo "==> Helm lint: terraform/platform/chart"
+          helm lint terraform/platform/chart

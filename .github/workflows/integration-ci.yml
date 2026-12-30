@@ -80,12 +80,16 @@ jobs:
           CI_TEST_LOGIN_PASSWORD: ${{ secrets.CI_TEST_LOGIN_PASSWORD }}
         run: bash ./tests/integration/run-api-smoke.sh
 
-      - name: 실패 시 팀 메신저 알림 (Webhook 설정 시)
+      - name: 실패 시 Discord Webhook 알림 (INTEGRATION_WEBHOOK_URL 설정 시)
         if: failure() && env.WEBHOOK_URL != ''
         env:
           WEBHOOK_URL: ${{ secrets.INTEGRATION_WEBHOOK_URL }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TARGET_BASE_URL: ${{ vars.DEV_API_BASE_URL }}
         run: |
-          curl -fsS -X POST -H "Content-Type: application/json" \
-            -d "{\"content\":\"[바로바로 통합 스모크 실패] 브랜치: ${GITHUB_REF_NAME} | 실행 로그: ${RUN_URL}\"}" \
-            "${WEBHOOK_URL}" || true
+          set -euo pipefail
+          payload="$(jq -n \
+            --arg content "[BaroBorrow Dev API 스모크 실패] 브랜치: ${GITHUB_REF_NAME} | 대상: ${TARGET_BASE_URL:-미설정} | 실행 로그: ${RUN_URL}" \
+            '{content: $content, allowed_mentions: {parse: []}}')"
+          curl -fsS --max-time 10 -X POST -H "Content-Type: application/json" \
+            -d "$payload" "${WEBHOOK_URL}" || true
