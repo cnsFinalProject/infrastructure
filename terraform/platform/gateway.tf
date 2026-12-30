@@ -44,6 +44,25 @@ resource "aws_wafv2_web_acl" "gateway" {
       sampled_requests_enabled   = false
     }
   }
+  # 대규모 봇·DDoS 트래픽을 ALB 앞단에서 1차 차단한다 (IP당 5분 2,000회 초과 시 403 차단, 이슈 #60)
+  rule {
+    name     = "rate-limit"
+    priority = 0
+    action {
+      block {}
+    }
+    statement {
+      rate_based_statement {
+        limit              = 2000
+        aggregate_key_type = "IP"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${local.name}-rate-limit"
+      sampled_requests_enabled   = false
+    }
+  }
   visibility_config {
     cloudwatch_metrics_enabled = true
     metric_name                = "${local.name}-gateway"
